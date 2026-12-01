@@ -31,12 +31,12 @@ Move items between **two Minecraft servers on the same account** — one running
 
 | Path | What it is | Verified by |
 | --- | --- | --- |
-| `supabase/migrations/*.sql` | schema, atomic claim function, quotas, rate limits, RLS lockdown | 25 tests on real PostgreSQL (PGlite) |
-| `supabase/functions/bridge/` | Deno edge function: validation, auth, routing | 16 tests with an injected gateway |
-| `core/` | shared Java library (JSON, wire format, HTTP client) used by both front ends | 69 checks, plain `javac` |
+| `supabase/migrations/*.sql` | schema, atomic claim function, quotas, rate limits, RLS lockdown | 39 tests on real PostgreSQL (PGlite) |
+| `supabase/functions/bridge/` | Deno edge function: validation, auth, routing | 25 tests with an injected gateway |
+| `core/` | shared Java library (JSON, wire format, HTTP client) used by both front ends | 85 checks, plain `javac` |
 | `folia-plugin/` | Folia/Paper plugin (`/bridge`, locker GUI, Folia schedulers) | `./gradlew build` against paper-api 1.21.1 |
 | `forge-mod/` | Forge 1.21.1 mod (server side, `/bridge`, locker menu) | `./gradlew build` against Forge 52.1.21 |
-| `scripts/` | `register-server.mjs` (mint server tokens), `doctor.mjs` (backend health) | exercised by the test suite |
+| `scripts/` | `register-server.mjs` (mint server tokens), `doctor.mjs` (backend health) | 9 tests against a fake PostgREST |
 | `docs/` | setup, protocol and security notes | — |
 
 ## Quick start
@@ -86,11 +86,32 @@ Full detail: [docs/SETUP.md](docs/SETUP.md).
 | Command | Runs on | What it does |
 | --- | --- | --- |
 | `/bridge send` | both | opens the locker; whatever is inside is parked when you close it |
+| `/bridge gift <player> [note]` | both | opens the locker addressed to another account |
 | `/bridge claim <key>` | both | redeems a key into your inventory (leftovers are dropped at your feet) |
 | `/bridge claim <key> --force` | both | allows a cross-version claim |
-| `/bridge list` | both | pending keys, their size and countdown |
+| `/bridge accept <key>` | both | accepts a gift addressed to you (what `require_recipient` waits for) |
+| `/bridge approve <key>` | staff | staff approval for a `require_staff` server |
+| `/bridge reject <key> [reason]` | both | refuses a gift; the items are destroyed |
+| `/bridge list` | both | pending keys, their state, who they are for and the countdown |
 | `/bridge cancel <key>` | both | discards a pending key |
 | `/bridge status` | Folia (`itembridge.admin`) / Forge (permission 2) | backend health and configured server id |
+
+## Sending to another account
+
+`/bridge gift Bob` parks items addressed to Bob's UUID. The items are **not**
+claimable until the receiving server is satisfied:
+
+| `gift_policy` of the receiving server | What has to happen |
+| --- | --- |
+| `require_recipient` (default) | Bob runs `/bridge accept <key>`, then claims |
+| `require_staff` | one of your staff runs `/bridge approve <key>` |
+| `open` | the first claim wins; the approval is recorded as automatic |
+| `deny` | gifts are refused; keys stay pending on the sender's side |
+
+Sending servers can opt out entirely with `allow_gifts = false`
+(`--no-gifts-sent` when registering), and either side can `reject` a gift, which
+purges the payload. Gift targets resolve against accounts the bridge has already
+seen, so no Mojang API call is involved.
 
 Transfer rules, enforced by the database:
 
@@ -123,7 +144,7 @@ Details and rotation steps: [docs/SECURITY.md](docs/SECURITY.md).
 
 ```bash
 cd tests && npm install       # one dependency: PGlite (real Postgres in WASM)
-npm test                      # SQL + edge function + operator scripts
+npm test                      # SQL, gifts, edge function and operator scripts
 
 cd ../core && ./gradlew selfTest           # core checks, no network
 cd ../folia-plugin && ./gradlew build      # compiles against paper-api 1.21.1

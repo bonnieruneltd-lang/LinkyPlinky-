@@ -1,5 +1,6 @@
 package dev.linkypinky.bridge.folia;
 
+import dev.linkypinky.bridge.core.PlayerRef;
 import net.kyori.adventure.text.Component;
 import org.bukkit.Bukkit;
 import org.bukkit.inventory.Inventory;
@@ -22,9 +23,17 @@ public final class TransferMenu implements InventoryHolder {
 
     private final Inventory inventory;
     private final UUID owner;
+    private final PlayerRef recipient;
+    private final String note;
 
     public TransferMenu(int size, UUID owner, Component title) {
+        this(size, owner, title, null, null);
+    }
+
+    public TransferMenu(int size, UUID owner, Component title, PlayerRef recipient, String note) {
         this.owner = owner;
+        this.recipient = recipient;
+        this.note = note;
         this.inventory = Bukkit.createInventory(this, size, title);
     }
 
@@ -35,6 +44,19 @@ public final class TransferMenu implements InventoryHolder {
 
     public UUID owner() {
         return owner;
+    }
+
+    /** Whose account the items are addressed to, or {@code null} for "myself". */
+    public PlayerRef recipient() {
+        return recipient;
+    }
+
+    public String note() {
+        return note;
+    }
+
+    public boolean isGift() {
+        return recipient != null;
     }
 
     /** Non-empty stacks currently in the menu. */

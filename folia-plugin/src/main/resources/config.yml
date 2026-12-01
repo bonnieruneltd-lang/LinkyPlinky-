@@ -31,6 +31,11 @@ transfer:
   # default because item data is not portable between versions.
   allow-cross-version-claims: false
 
+# Gifts to other accounts are governed by the *receiving* server's policy, which
+# lives in the database (scripts/register-server.mjs --gift-policy ...), not here.
+# Your own players always need /bridge accept (or staff /bridge approve) before a
+# gift addressed to them can be claimed.
+
 notifications:
   # Tell players how many keys are waiting when they join.
   on-join: true

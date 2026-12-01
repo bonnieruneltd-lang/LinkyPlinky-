@@ -11,6 +11,7 @@ import {
   statusFor,
   messageFor,
   validateClaimRequest,
+  validateApprovalRequest,
   validateSendRequest,
   isUuid,
   type ErrorCode,
@@ -118,6 +119,12 @@ export function createBridgeHandler(deps: HandlerDeps) {
           return await handleClaim(gateway, serverId, request);
         case 'cancel':
           return await handleCancel(gateway, serverId, request);
+        case 'approve':
+          return await handleApprove(gateway, serverId, request);
+        case 'reject':
+          return await handleReject(gateway, serverId, request);
+        case 'players':
+          return await handlePlayerLookup(gateway, url);
         case 'inbox':
           return await handleInbox(gateway, serverId, url);
         default:
@@ -241,6 +248,9 @@ async function handleInbox(gateway: Gateway, serverId: string, url: URL): Promis
       key: row.claim_key,
       transferId: row.transfer_id,
       direction: row.direction,
+      state: row.state,
+      requiresApproval: row.requires_approval,
+      counterparty: row.counterparty,
       sourceServer: row.source_server,
       itemCount: row.item_count,
       note: row.note,
@@ -248,5 +258,66 @@ async function handleInbox(gateway: Gateway, serverId: string, url: URL): Promis
       expiresAt: row.expires_at,
       expiresInSeconds: row.expires_in_seconds,
     })),
+  });
+}
+
+async function handleApprove(gateway: Gateway, serverId: string, request: Request): Promise<Response> {
+  const parsed = validateApprovalRequest(await readJson(request));
+  if (!parsed.ok) return errorResponse(parsed.error, parsed.message);
+  const { player, key, staff } = parsed.value;
+
+  const result = await gateway.approveTransfer({
+    server: serverId,
+    actor: player.uuid,
+    actorName: player.name,
+    key,
+    staff,
+  });
+
+  if (result.outcome !== 'approved') {
+    return errorResponse(outcomeToError(result.outcome));
+  }
+  return json(200, { ok: true, key, policy: result.policy, approvedBy: staff ? 'staff' : 'recipient' });
+}
+
+async function handleReject(gateway: Gateway, serverId: string, request: Request): Promise<Response> {
+  const parsed = validateApprovalRequest(await readJson(request));
+  if (!parsed.ok) return errorResponse(parsed.error, parsed.message);
+  const { player, key, staff, reason } = parsed.value;
+
+  const result = await gateway.rejectTransfer({
+    server: serverId,
+    actor: player.uuid,
+    actorName: player.name,
+    key,
+    staff,
+    reason,
+  });
+
+  if (result.outcome !== 'rejected') {
+    return errorResponse(outcomeToError(result.outcome));
+  }
+  return json(200, { ok: true, key });
+}
+
+/**
+ * Name -> UUID resolution for gifts. Only accounts the bridge has already seen
+ * are returned, which keeps the plugin/mod away from Mojang's rate limited API
+ * and stops the endpoint from being a general purpose name lookup service.
+ */
+async function handlePlayerLookup(gateway: Gateway, url: URL): Promise<Response> {
+  const name = (url.searchParams.get('name') ?? '').trim();
+  if (!/^[A-Za-z0-9_.-]{1,16}$/.test(name)) {
+    return errorResponse('invalid_request', 'Query parameter "name" must be a Minecraft name.');
+  }
+  const rows = await gateway.resolvePlayer({ name });
+  if (!rows || rows.length === 0) {
+    return errorResponse('not_found', 'That account has not used the bridge yet, so it cannot be addressed.');
+  }
+  return json(200, {
+    ok: true,
+    uuid: rows[0].player_uuid,
+    name: rows[0].player_name,
+    lastSeenAt: rows[0].seen_at,
   });
 }

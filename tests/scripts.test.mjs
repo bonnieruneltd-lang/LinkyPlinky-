@@ -106,6 +106,8 @@ test('register-server mints a token and prints both config snippets', async () =
   assert.equal(call.body.p_loader, 'folia');
   assert.equal(call.body.p_display_name, 'Folia Main');
   assert.ok(call.body.p_token.length >= 24, 'token must be long enough for the DB check');
+  assert.equal(call.body.p_gift_policy, 'require_recipient', 'the safe default is used when not specified');
+  assert.equal(call.body.p_allow_gifts, true);
 
   assert.match(result.stdout, /brg_foliamain_[0-9a-f]{48}/, 'token is printed once');
   assert.match(result.stdout, /plugins\/ItemBridge\/config\.yml/);
@@ -121,6 +123,26 @@ test('register-server emits json when asked', async () => {
   assert.equal(parsed.serverId, 'forge-main');
   assert.ok(parsed.token.startsWith('brg_forgemain_'));
   assert.ok(parsed.endpoint.endsWith('/functions/v1/bridge'));
+});
+
+test('register-server accepts a gift policy and can forbid sending gifts', async () => {
+  fake.calls.length = 0;
+  const result = await runScript('register-server.mjs',
+    ['--id', 'forge-main', '--loader', 'forge', '--gift-policy', 'require_staff', '--no-gifts-sent'],
+    { SUPABASE_URL: fake.url, SUPABASE_SECRET_KEY: 'sb_secret_test_key_for_unit_tests' });
+
+  assert.equal(result.code, 0, result.stderr);
+  const call = fake.calls.find((c) => c.url === '/rest/v1/rpc/register_server');
+  assert.equal(call.body.p_gift_policy, 'require_staff');
+  assert.equal(call.body.p_allow_gifts, false);
+  assert.match(result.stdout, /gift policy : require_staff \(this server may not send gifts\)/);
+});
+
+test('register-server rejects an unknown gift policy', async () => {
+  const result = await runScript('register-server.mjs', ['--id', 'forge-main', '--gift-policy', 'yolo'],
+    { SUPABASE_URL: fake.url, SUPABASE_SECRET_KEY: 'sb_secret_test_key_for_unit_tests' });
+  assert.equal(result.code, 2);
+  assert.match(result.stderr, /--gift-policy must be one of/);
 });
 
 test('register-server refuses an invalid server id', async () => {

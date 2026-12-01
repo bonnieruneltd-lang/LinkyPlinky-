@@ -4,7 +4,7 @@
   "description": "Verification suite for ItemBridge: SQL, edge function and operator scripts",
   "main": "index.js",
   "scripts": {
-    "test": "node --test transfer.test.mjs security.test.mjs handler.test.mjs scripts.test.mjs"
+    "test": "node --test transfer.test.mjs gifts.test.mjs security.test.mjs handler.test.mjs scripts.test.mjs"
   },
   "keywords": [],
   "author": "",

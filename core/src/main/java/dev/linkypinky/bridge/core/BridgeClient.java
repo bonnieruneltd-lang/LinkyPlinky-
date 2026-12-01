@@ -112,6 +112,53 @@ public final class BridgeClient {
         return call("GET", "health", null);
     }
 
+    // ------------------------------------------------------------------ gifts
+
+    /**
+     * Approves a gift addressed to {@code player}. `staff` must only be true when
+     * the running server has actually checked the sender's permissions.
+     */
+    public BridgeResult<Receipts.Approval> approve(PlayerRef player, String key, boolean staff) {
+        String canonical = ClaimKey.normalize(key);
+        if (canonical == null) {
+            return BridgeResult.failure("invalid_key", "Keys look like ABCD-1234.");
+        }
+        Map<String, Object> body = Json.object();
+        body.put("player", player.toJson());
+        body.put("key", canonical);
+        body.put("staff", staff);
+        return unwrap(call("POST", "approve", body), Receipts.Approval::fromJson,
+                "The bridge sent an unreadable approval.");
+    }
+
+    /** Refuses a gift; the payload is destroyed by the backend. */
+    public BridgeResult<Void> reject(PlayerRef player, String key, boolean staff, String reason) {
+        String canonical = ClaimKey.normalize(key);
+        if (canonical == null) {
+            return BridgeResult.failure("invalid_key", "Keys look like ABCD-1234.");
+        }
+        Map<String, Object> body = Json.object();
+        body.put("player", player.toJson());
+        body.put("key", canonical);
+        body.put("staff", staff);
+        if (reason != null && !reason.isBlank()) {
+            body.put("reason", reason.length() > 200 ? reason.substring(0, 200) : reason);
+        }
+        BridgeResult<Map<String, Object>> result = call("POST", "reject", body);
+        return result.ok() ? BridgeResult.success(null)
+                : BridgeResult.failure(result.error(), result.message());
+    }
+
+    /** Resolves a Minecraft name to an account the bridge has seen before. */
+    public BridgeResult<Receipts.KnownPlayer> resolvePlayer(String name) {
+        if (name == null || name.isBlank()) {
+            return BridgeResult.failure("invalid_request", "Which player?");
+        }
+        String path = "players?name=" + java.net.URLEncoder.encode(name.trim(), java.nio.charset.StandardCharsets.UTF_8);
+        return unwrap(call("GET", path, null), Receipts.KnownPlayer::fromJson,
+                "The bridge sent an unreadable player.");
+    }
+
     // ------------------------------------------------------------------ http
 
     private Map<String, String> headers() {

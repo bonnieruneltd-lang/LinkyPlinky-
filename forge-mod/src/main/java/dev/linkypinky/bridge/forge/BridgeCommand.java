@@ -24,6 +24,46 @@ public final class BridgeCommand {
                             LockerMenu.open(player, ForgeBridgeConfig.menuRows());
                             return 1;
                         })))
+                .then(Commands.literal("gift")
+                        .then(Commands.argument("target", StringArgumentType.word())
+                                .executes(context -> asPlayer(context, player -> {
+                                    BridgeActions.openGiftLocker(player, StringArgumentType.getString(context, "target"), null);
+                                    return 1;
+                                }))
+                                .then(Commands.argument("note", StringArgumentType.greedyString())
+                                        .executes(context -> asPlayer(context, player -> {
+                                            BridgeActions.openGiftLocker(player,
+                                                    StringArgumentType.getString(context, "target"),
+                                                    StringArgumentType.getString(context, "note"));
+                                            return 1;
+                                        })))))
+                .then(Commands.literal("accept")
+                        .then(Commands.argument("key", StringArgumentType.word())
+                                .executes(context -> asPlayer(context, player -> {
+                                    BridgeActions.acceptGift(player, StringArgumentType.getString(context, "key"));
+                                    return 1;
+                                }))))
+                .then(Commands.literal("approve")
+                        .requires(source -> source.hasPermission(2))
+                        .then(Commands.argument("key", StringArgumentType.word())
+                                .executes(context -> asPlayer(context, player -> {
+                                    BridgeActions.approveGift(player, StringArgumentType.getString(context, "key"));
+                                    return 1;
+                                }))))
+                .then(Commands.literal("reject")
+                        .then(Commands.argument("key", StringArgumentType.word())
+                                .executes(context -> asPlayer(context, player -> {
+                                    BridgeActions.rejectGift(player, StringArgumentType.getString(context, "key"),
+                                            context.getSource().hasPermission(2), null);
+                                    return 1;
+                                }))
+                                .then(Commands.argument("reason", StringArgumentType.greedyString())
+                                        .executes(context -> asPlayer(context, player -> {
+                                            BridgeActions.rejectGift(player, StringArgumentType.getString(context, "key"),
+                                                    context.getSource().hasPermission(2),
+                                                    StringArgumentType.getString(context, "reason"));
+                                            return 1;
+                                        })))))
                 .then(Commands.literal("claim")
                         .then(Commands.argument("key", StringArgumentType.word())
                                 .executes(context -> asPlayer(context, player -> {

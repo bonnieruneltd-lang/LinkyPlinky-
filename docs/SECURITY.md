@@ -59,6 +59,35 @@ The rate limiter counts *attempts*, not successes, so hammering `claim` with
 random keys burns the attacker's own budget. Rows tagged `rate_limited` are
 excluded, otherwise an attacker could keep themselves locked out forever.
 
+## Gifts between accounts
+
+Sending items to somebody else is the one feature that can be abused without
+stealing anything — unsolicited items are how duped loot, RMT payments and
+"mystery box" scams travel between servers. Three independent switches exist,
+all on the *receiving* side of the transaction:
+
+| Switch | Where | Meaning |
+| --- | --- | --- |
+| `servers.allow_gifts` | sender's server | may players here gift at all? |
+| `servers.gift_policy` | receiver's server | who has to approve, or `deny` |
+| `/bridge reject` | either side | destroy a pending gift immediately |
+
+Fine print worth knowing:
+
+* A gift is created with `status = 'awaiting_approval'`; the payload cannot be
+  read until the receiving server approves it (`claim` returns `awaiting_approval`
+  and no payload).
+* `require_staff` cannot be satisfied by the recipient; the approval has to come
+  from a caller with `staff: true`, which the game server sets after its own
+  permission check. The bridge trusts that assertion for exactly the same reason
+  it trusts the UUIDs the server sends.
+* `open` still records `approved_by`/`approved_by_server`, so "who let this in"
+  is always answerable.
+* Rejections purge the payload and are audited in `bridge.events` with the
+  optional reason.
+* Gifts count against the same per-account quota and rate limits as normal
+  transfers, so a griefer cannot flood an inbox.
+
 ## Duplication and loss
 
 * **No duplication**: redemption is

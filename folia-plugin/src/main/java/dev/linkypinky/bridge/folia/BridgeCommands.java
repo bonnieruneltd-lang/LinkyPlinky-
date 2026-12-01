@@ -18,9 +18,9 @@ import java.util.Locale;
 public final class BridgeCommands implements CommandExecutor, TabCompleter {
 
     private static final List<String> PLAYER_SUBCOMMANDS =
-            List.of("send", "claim", "list", "cancel", "status", "help");
+            List.of("send", "gift", "claim", "accept", "list", "cancel", "status", "help");
     private static final List<String> ADMIN_SUBCOMMANDS =
-            List.of("send", "claim", "list", "cancel", "status", "reload", "help");
+            List.of("send", "gift", "claim", "accept", "list", "cancel", "approve", "reject", "status", "reload", "help");
 
     private final ItemBridgeFoliaPlugin plugin;
 
@@ -79,6 +79,40 @@ public final class BridgeCommands implements CommandExecutor, TabCompleter {
 
         switch (sub) {
             case "send" -> openLocker(player);
+            case "gift" -> {
+                if (args.length < 2) {
+                    player.sendMessage(Messages.error("Usage: <white>/bridge gift <player> [note]</white>"));
+                    return true;
+                }
+                String note = args.length > 2 ? String.join(" ", java.util.Arrays.copyOfRange(args, 2, args.length)) : null;
+                plugin.openGiftLocker(player, args[1], note);
+            }
+            case "accept" -> {
+                if (args.length < 2) {
+                    player.sendMessage(Messages.error("Usage: <white>/bridge accept <key></white>"));
+                    return true;
+                }
+                plugin.acceptGift(player, args[1]);
+            }
+            case "approve" -> {
+                if (!requireAdmin(sender)) {
+                    return true;
+                }
+                if (args.length < 2) {
+                    player.sendMessage(Messages.error("Usage: <white>/bridge approve <key></white>"));
+                    return true;
+                }
+                plugin.approveGift(player, args[1]);
+            }
+            case "reject" -> {
+                if (args.length < 2) {
+                    player.sendMessage(Messages.error("Usage: <white>/bridge reject <key> [reason]</white>"));
+                    return true;
+                }
+                boolean staff = sender.hasPermission("itembridge.admin");
+                String reason = args.length > 2 ? String.join(" ", java.util.Arrays.copyOfRange(args, 2, args.length)) : null;
+                plugin.rejectGift(player, args[1], staff, reason);
+            }
             case "claim" -> {
                 if (args.length < 2) {
                     player.sendMessage(Messages.error("Usage: <white>/bridge claim <key></white>"));
@@ -147,11 +181,18 @@ public final class BridgeCommands implements CommandExecutor, TabCompleter {
                     player.sendMessage(Messages.mm(
                             "<dark_gray> - <gold><key></gold> <gray><dir></gray> <dark_gray>|</dark_gray> "
                                     + "<white><count></white> stack(s) <dark_gray>|</dark_gray> "
+                                    + "<gray><who></gray> <dark_gray>|</dark_gray> "
+                                    + "<state> <dark_gray>|</dark_gray> "
                                     + "<gray>expires in <white><ttl></white></gray>",
                             "key", entry.key(),
                             "dir", entry.direction(),
                             "count", String.valueOf(entry.itemCount()),
+                            "who", entry.counterparty(),
+                            "state", entry.awaitingApproval() ? "needs approval" : entry.state(),
                             "ttl", ItemBridgeFoliaPlugin.humanDuration(entry.expiresAt())));
+                }
+                if (entries.stream().anyMatch(Receipts.InboxEntry::awaitingApproval)) {
+                    player.sendMessage(Messages.info("Accept a gift with <white>/bridge accept <key></white>."));
                 }
             });
         });
@@ -178,10 +219,14 @@ public final class BridgeCommands implements CommandExecutor, TabCompleter {
         sender.sendMessage(Messages.mm("<gradient:#5bc0de:#9b59b6><bold>ItemBridge</bold></gradient> "
                 + "<gray>move items between your servers"));
         sender.sendMessage(Messages.mm("<dark_gray> /bridge send <gray>- open the transfer locker"));
+        sender.sendMessage(Messages.mm("<dark_gray> /bridge gift <player> [note] <gray>- send items to another account"));
         sender.sendMessage(Messages.mm("<dark_gray> /bridge claim <key> <gray>- redeem a key on this server"));
+        sender.sendMessage(Messages.mm("<dark_gray> /bridge accept <key> <gray>- accept a gift addressed to you"));
         sender.sendMessage(Messages.mm("<dark_gray> /bridge list <gray>- keys waiting for you"));
         sender.sendMessage(Messages.mm("<dark_gray> /bridge cancel <key> <gray>- throw a key away"));
+        sender.sendMessage(Messages.mm("<dark_gray> /bridge reject <key> [reason] <gray>- refuse a gift"));
         if (admin) {
+            sender.sendMessage(Messages.mm("<dark_gray> /bridge approve <key> <gray>- staff approval for a gift"));
             sender.sendMessage(Messages.mm("<dark_gray> /bridge status <gray>- backend health"));
             sender.sendMessage(Messages.mm("<dark_gray> /bridge reload <gray>- reload config.yml"));
         }

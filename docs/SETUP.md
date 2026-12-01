@@ -26,6 +26,13 @@ supabase db push
 | `0004_bridge_claim.sql` | `claim_transfer` (atomic redemption + version gate) |
 | `0005_bridge_admin.sql` | `cancel_transfer`, `list_transfers`, `expire_transfers`, `purge_transfers`, `health` |
 | `0006_bridge_grants.sql` | `register_server` and the privilege lockdown |
+| `0007_bridge_gifts.sql` | `awaiting_approval` / `rejected` states, approval columns, `gift_policy`, `allow_gifts` |
+| `0008_bridge_gift_create.sql` | `create_transfer` honours `allow_gifts` and parks gifts as `awaiting_approval` |
+| `0009_bridge_claim_policy.sql` | `claim_transfer` applies the receiving server's gift policy |
+| `0010_bridge_approve.sql` | `approve_transfer` (recipient or staff) |
+| `0011_bridge_reject.sql` | `reject_transfer`, `resolve_player` |
+| `0012_bridge_inbox_and_grants.sql` | inbox state/counterparty, maintenance for gifts, grants |
+| `0013_bridge_register_policy.sql` | `register_server` takes the gift policy |
 
 <details>
 <summary>Without the Supabase CLI</summary>
@@ -85,6 +92,32 @@ node scripts/register-server.mjs --id forge-main --loader forge --name "Forge"
 
 Each run prints a token once. Ids must be lowercase `[a-z0-9_-]`, 2–32 chars.
 Re-running with the same `--id` **rotates** the token.
+
+### Gift policy
+
+`--gift-policy` decides what happens when *another* account sends items to one of
+this server's players. The default is the careful one:
+
+| Flag | Behaviour |
+| --- | --- |
+| `--gift-policy require_recipient` (default) | the player runs `/bridge accept <key>` |
+| `--gift-policy require_staff` | one of your staff runs `/bridge approve <key>` |
+| `--gift-policy open` | accepted automatically on first claim |
+| `--gift-policy deny` | gifts refused outright |
+| `--no-gifts-sent` | players on this server may not gift to other accounts |
+
+Turn gifts off on both sides to be maximally strict:
+
+```bash
+node scripts/register-server.mjs --id forge-main --loader forge --gift-policy deny --no-gifts-sent
+```
+
+Change it later by re-running the command (it rotates the token too, so update the
+config file) or with one statement:
+
+```sql
+update bridge.servers set gift_policy = 'require_staff' where id = 'forge-main';
+```
 
 ## 4. Folia / Paper plugin
 

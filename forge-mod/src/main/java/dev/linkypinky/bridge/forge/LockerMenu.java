@@ -1,5 +1,6 @@
 package dev.linkypinky.bridge.forge;
 
+import dev.linkypinky.bridge.core.PlayerRef;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.Container;
@@ -30,23 +31,31 @@ public final class LockerMenu {
 
     private static final Map<UUID, Open> OPEN = new ConcurrentHashMap<>();
 
-    private record Open(SimpleContainer container, int containerId) {
+    private record Open(SimpleContainer container, int containerId, PlayerRef recipient, String note) {
     }
 
     private LockerMenu() {
     }
 
     public static void open(ServerPlayer player, int rows) {
+        open(player, rows, null, null);
+    }
+
+    public static void open(ServerPlayer player, int rows, PlayerRef recipient, String note) {
         int clampedRows = Math.min(Math.max(rows, 1), 6);
         SimpleContainer container = new SimpleContainer(clampedRows * 9);
         int[] assignedId = new int[1];
 
+        Component title = recipient == null
+                ? TITLE
+                : Component.literal("Gift to " + recipient.name());
+
         player.openMenu(new SimpleMenuProvider((id, inventory, p) -> {
             assignedId[0] = id;
             return chest(clampedRows, id, inventory, container);
-        }, TITLE));
+        }, title));
 
-        OPEN.put(player.getUUID(), new Open(container, assignedId[0]));
+        OPEN.put(player.getUUID(), new Open(container, assignedId[0], recipient, note));
     }
 
     private static ChestMenu chest(int rows, int id, net.minecraft.world.entity.player.Inventory inventory,
@@ -91,7 +100,7 @@ public final class LockerMenu {
                     + " stacks - nothing was sent."));
             return;
         }
-        BridgeActions.send(player, stacks);
+        BridgeActions.send(player, stacks, open.recipient(), open.note());
     }
 
     private static List<ItemStack> snapshot(Container container) {

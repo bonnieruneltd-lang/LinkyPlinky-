@@ -42,12 +42,21 @@ public final class Receipts {
     public record InboxEntry(
             String key,
             String direction,
+            /** {@code pending}, {@code approved} or {@code awaiting_approval} */
+            String state,
+            boolean requiresApproval,
+            /** the other account involved: recipient for outgoing, sender for incoming */
+            String counterparty,
             String sourceServer,
             int itemCount,
             String note,
             Instant expiresAt,
             long expiresInSeconds
     ) {
+        public boolean awaitingApproval() {
+            return "awaiting_approval".equals(state);
+        }
+
         public static List<InboxEntry> listFromJson(Map<String, Object> body) {
             List<InboxEntry> entries = new ArrayList<>();
             List<Object> rows = Json.asList(body.get("transfers"));
@@ -62,6 +71,9 @@ public final class Receipts {
                 entries.add(new InboxEntry(
                         Json.asString(map.get("key"), "?"),
                         Json.asString(map.get("direction"), "outgoing"),
+                        Json.asString(map.get("state"), "pending"),
+                        Json.asBoolean(map.get("requiresApproval"), false),
+                        Json.asString(map.get("counterparty"), "?"),
                         Json.asString(map.get("sourceServer"), "?"),
                         Json.asInt(map.get("itemCount"), 0),
                         Json.asString(map.get("note"), null),
@@ -69,6 +81,28 @@ public final class Receipts {
                         Json.asLong(map.get("expiresInSeconds"), 0L)));
             }
             return entries;
+        }
+    }
+
+    /** The answer to an approve/reject call. */
+    public record Approval(String key, String policy, String approvedBy) {
+        public static Approval fromJson(Map<String, Object> body) {
+            return new Approval(
+                    Json.asString(body.get("key"), null),
+                    Json.asString(body.get("policy"), "unknown"),
+                    Json.asString(body.get("approvedBy"), "recipient"));
+        }
+    }
+
+    /** A name resolved to a bridge account. */
+    public record KnownPlayer(String uuid, String name) {
+        public static KnownPlayer fromJson(Map<String, Object> body) {
+            String uuid = Json.asString(body.get("uuid"), null);
+            String name = Json.asString(body.get("name"), null);
+            if (uuid == null || name == null) {
+                throw new Json.JsonException("bridge response is missing the player");
+            }
+            return new KnownPlayer(uuid, name);
         }
     }
 

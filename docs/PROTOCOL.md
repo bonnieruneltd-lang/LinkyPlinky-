@@ -68,12 +68,47 @@ unconsumed**; the player can retry with `allowVersionMismatch: true`
 ```
 
 `direction` is `outgoing` when the player owns the key and `incoming` when it was
-gifted to them.
+gifted to them. Gifts also carry `state` (`pending`, `approved` or
+`awaiting_approval`), `requiresApproval` and `counterparty` (the other account),
+so a client can tell a player "Bob sent you 3 stacks, accept it with …".
 
 ## `POST /cancel`
 
 Same body as `/claim` (minus the version fields). Only pending keys can be
 cancelled, and only by the owner or the recipient.
+
+## `POST /approve`
+
+```json
+{ "player": { "uuid": "…", "name": "Bob" }, "key": "AB12-CD34", "staff": false }
+```
+
+Approves a gift on the calling server, using **that server's** `gift_policy`:
+
+* `staff: false` — the caller must be the recipient; refused with
+  `staff_approval_required` when the policy is `require_staff`.
+* `staff: true` — the server asserts a staff member is acting. It is trusted
+  because the server token holder already speaks for its players, and the
+  permission check belongs to that server.
+
+`{"ok": true, "key": "AB12-CD34", "policy": "require_recipient", "approvedBy": "recipient"}`
+
+## `POST /reject`
+
+```json
+{ "player": { "uuid": "…", "name": "Bob" }, "key": "AB12-CD34",
+  "staff": false, "reason": "duped items" }
+```
+
+Allowed for staff, the recipient and the owner. The payload is purged; a
+rejected key can never be claimed afterwards.
+
+## `GET /players?name=Bob`
+
+Resolves a Minecraft name to a UUID using accounts the bridge has already seen
+(any server). Response: `{"ok": true, "uuid": "…", "name": "Bob",
+"lastSeenAt": "…"}`. Unknown names return `404 not_found`, which keeps this from
+becoming a general purpose name lookup service.
 
 ## `GET /health`
 
@@ -93,6 +128,13 @@ No authentication. Returns `{ "ok": true, "version": "1.0.0", "stats": { … } }
 | `quota_exceeded` | 409 | too many pending keys for this account | no |
 | `already_claimed` | 409 | second redemption attempt | already gone |
 | `version_mismatch` | 409 | data versions differ | **no** |
+| `awaiting_approval` | 409 | the gift needs approval on this server | **no** |
+| `staff_approval_required` | 403 | this server wants staff to approve | no |
+| `not_recipient` | 403 | only the addressed account can accept it | no |
+| `gift_disabled` | 403 | this server refuses gifts (`gift_policy = deny`) | no |
+| `gifts_disabled` | 403 | the sending server forbids gifting (`allow_gifts = false`) | no |
+| `already_approved` | 409 | the gift was already accepted | no |
+| `rejected` | 410 | the gift was refused; payload purged | payload gone |
 | `expired` | 410 | past `expires_at`; payload purged | payload gone |
 | `cancelled` | 410 | owner discarded the key | payload gone |
 | `too_large` | 413 | more items/bytes than allowed | no |

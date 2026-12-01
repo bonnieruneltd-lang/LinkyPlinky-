@@ -66,6 +66,24 @@ export async function claimTransfer(db, opts) {
   return rows[0];
 }
 
+export async function approveTransfer(db, opts) {
+  const { server = 'forge-main', actor, actorName = 'Actor', key, staff = false } = opts;
+  const { rows } = await db.query(
+    `select * from bridge.approve_transfer($1,$2,$3,$4,$5)`,
+    [server, actor, actorName, key, staff],
+  );
+  return rows[0];
+}
+
+export async function rejectTransfer(db, opts) {
+  const { server = 'forge-main', actor, actorName = 'Actor', key, staff = false, reason = null } = opts;
+  const { rows } = await db.query(
+    `select * from bridge.reject_transfer($1,$2,$3,$4,$5,$6)`,
+    [server, actor, actorName, key, staff, reason],
+  );
+  return rows[0];
+}
+
 /** Runs fn inside a savepoint-free transaction so we can assert rollback-free state. */
 export async function scalar(db, sql, params = []) {
   const { rows } = await db.query(sql, params);

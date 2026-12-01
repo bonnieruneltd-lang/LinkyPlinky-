@@ -201,6 +201,45 @@ public final class CoreSelfTest {
         // --- health ------------------------------------------------------------
         BridgeResult<Map<String, Object>> health = client(new FakeTransport("200", "{\"ok\":true,\"stats\":{\"servers\":2}}")).health();
         check("health parses", health.ok() && Json.asMap(health.value().get("stats")) != null);
+
+        // --- gifting ------------------------------------------------------------
+        FakeTransport giftTransport = new FakeTransport("200", """
+                {"ok":true,"transfers":[{"key":"GIFT-0001","transferId":"t-2","direction":"incoming","state":"awaiting_approval","requiresApproval":true,"counterparty":"Alice","sourceServer":"folia-main","itemCount":2,"note":"enjoy","expiresAt":"2030-01-01T00:00:00Z","expiresInSeconds":900}]}
+                """);
+        BridgeResult<List<Receipts.InboxEntry>> gifts = client(giftTransport).inbox(alice, 10);
+        check("gift inbox parses", gifts.ok() && gifts.value().size() == 1);
+        check("gift state is exposed", gifts.value().get(0).awaitingApproval());
+        check("gift counterparty is exposed", "Alice".equals(gifts.value().get(0).counterparty()));
+        check("gift flag is exposed", gifts.value().get(0).requiresApproval());
+
+        FakeTransport approveTransport = new FakeTransport("200",
+                "{\"ok\":true,\"key\":\"GIFT-0001\",\"policy\":\"require_recipient\",\"approvedBy\":\"recipient\"}");
+        BridgeResult<Receipts.Approval> approval = client(approveTransport).approve(alice, "gift0001", false);
+        check("approve succeeds", approval.ok());
+        check("approve reports the policy", "require_recipient".equals(approval.value().policy()));
+        check("approve posts to /approve", approveTransport.lastUrl.endsWith("/bridge/approve"));
+        check("approve sends the staff flag", approveTransport.lastBody.contains("\"staff\":false"));
+
+        BridgeResult<Receipts.Approval> staffOnly = client(new FakeTransport("403",
+                "{\"ok\":false,\"error\":\"staff_approval_required\",\"message\":\"Staff must approve this gift.\"}"))
+                .approve(alice, "GIFT-0001", false);
+        check("approval errors are surfaced", "staff_approval_required".equals(staffOnly.error()));
+
+        FakeTransport rejectTransport = new FakeTransport("200", "{\"ok\":true,\"key\":\"GIFT-0001\"}");
+        check("reject succeeds", client(rejectTransport).reject(alice, "GIFT-0001", true, "duped").ok());
+        check("reject posts to /reject", rejectTransport.lastUrl.endsWith("/bridge/reject"));
+        check("reject sends the reason", rejectTransport.lastBody.contains("\"reason\":\"duped\""));
+        check("reject sends the staff flag", rejectTransport.lastBody.contains("\"staff\":true"));
+
+        FakeTransport lookupTransport = new FakeTransport("200",
+                "{\"ok\":true,\"uuid\":\"22222222-2222-4222-8222-222222222222\",\"name\":\"Bob\"}");
+        BridgeResult<Receipts.KnownPlayer> bob = client(lookupTransport).resolvePlayer("Bob");
+        check("player lookup succeeds", bob.ok() && "Bob".equals(bob.value().name()));
+        check("player lookup encodes the name", lookupTransport.lastUrl.contains("players?name=Bob"));
+
+        BridgeResult<Receipts.KnownPlayer> ghost = client(new FakeTransport("404",
+                "{\"ok\":false,\"error\":\"not_found\",\"message\":\"unknown account\"}")).resolvePlayer("Ghost");
+        check("unknown players report not_found", "not_found".equals(ghost.error()));
     }
 
     // ----------------------------------------------------------------- helpers

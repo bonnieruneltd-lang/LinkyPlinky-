@@ -55,6 +55,13 @@ export type ErrorCode =
   | 'player_blocked'
   | 'unknown_server'
   | 'version_mismatch'
+  | 'awaiting_approval'
+  | 'gift_disabled'
+  | 'gifts_disabled'
+  | 'not_recipient'
+  | 'staff_approval_required'
+  | 'already_approved'
+  | 'rejected'
   | 'internal';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -84,6 +91,19 @@ const ERRORS: Record<ErrorCode, { status: number; message: string }> = {
     status: 409,
     message: 'These items came from a server running a different Minecraft version. Claim with --force to take the risk, or claim from a matching server.',
   },
+  awaiting_approval: {
+    status: 409,
+    message: 'This gift is still waiting for approval on the receiving server.',
+  },
+  gift_disabled:   { status: 403, message: 'This server does not accept item gifts.' },
+  gifts_disabled:  { status: 403, message: 'This server does not allow sending items to other accounts.' },
+  not_recipient:   { status: 403, message: 'Only the player this gift is addressed to can approve it.' },
+  staff_approval_required: {
+    status: 403,
+    message: 'This server requires a staff member to approve gifts.',
+  },
+  already_approved: { status: 409, message: 'This gift has already been approved.' },
+  rejected:        { status: 410, message: 'This gift was rejected by the receiving server.' },
   internal:        { status: 500, message: 'The bridge backend hit an unexpected error.' },
 };
 
@@ -296,6 +316,44 @@ export function validateClaimRequest(body: unknown): Validation<ClaimRequest> {
   };
 }
 
+export type ApprovalRequest = {
+  player: PlayerRef;
+  key: string;
+  /** asserted by the game server, which owns its own permission system */
+  staff: boolean;
+  reason: string | null;
+};
+
+/**
+ * Approve/reject bodies. `staff` is only a *claim* by the calling server: it is
+ * trusted because the server token holder already speaks for its players, but
+ * the database still refuses staff approval where the policy demands the
+ * recipient and vice versa.
+ */
+export function validateApprovalRequest(body: unknown): Validation<ApprovalRequest> {
+  if (body === null || typeof body !== 'object') {
+    return fail('invalid_request', 'Body must be a JSON object.');
+  }
+  const raw = body as Record<string, unknown>;
+  const player = validatePlayer(raw.player ?? raw.owner, 'player');
+  if (!player.ok) return player;
+  const key = normalizeClaimKey(raw.key ?? raw.claimKey);
+  if (!key) return fail('invalid_key', 'Keys look like ABCD-1234.');
+
+  let reason: string | null = null;
+  if (raw.reason !== undefined && raw.reason !== null) {
+    if (typeof raw.reason !== 'string' || raw.reason.length > HARD_MAX_NOTE) {
+      return fail('invalid_request', `"reason" must be at most ${HARD_MAX_NOTE} characters.`);
+    }
+    reason = raw.reason.trim() || null;
+  }
+
+  return {
+    ok: true,
+    value: { player: player.value, key, staff: raw.staff === true, reason },
+  };
+}
+
 /** Maps a database outcome string onto the public error vocabulary. */
 export function outcomeToError(outcome: string): ErrorCode {
   switch (outcome) {
@@ -310,6 +368,13 @@ export function outcomeToError(outcome: string): ErrorCode {
     case 'player_blocked': return 'player_blocked';
     case 'server_disabled': return 'server_disabled';
     case 'version_mismatch': return 'version_mismatch';
+    case 'awaiting_approval': return 'awaiting_approval';
+    case 'gift_disabled': return 'gift_disabled';
+    case 'gifts_disabled': return 'gifts_disabled';
+    case 'not_recipient': return 'not_recipient';
+    case 'staff_approval_required': return 'staff_approval_required';
+    case 'already_approved': return 'already_approved';
+    case 'rejected': return 'rejected';
     case 'empty': return 'empty';
     case 'too_large': return 'too_large';
     default: return 'internal';

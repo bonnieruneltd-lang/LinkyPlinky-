@@ -64,6 +64,6 @@ public final class MenuListener implements Listener {
             return;
         }
 
-        plugin.sendToBridge(player, stacks);
+        plugin.sendToBridge(player, stacks, menu.recipient(), menu.note());
     }
 }

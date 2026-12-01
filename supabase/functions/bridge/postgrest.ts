@@ -40,6 +40,9 @@ export type InboxRow = {
   claim_key: string;
   transfer_id: string;
   direction: 'outgoing' | 'incoming';
+  state: 'pending' | 'approved' | 'awaiting_approval';
+  requires_approval: boolean;
+  counterparty: string;
   source_server: string;
   item_count: number;
   note: string | null;
@@ -47,6 +50,8 @@ export type InboxRow = {
   expires_at: string;
   expires_in_seconds: number;
 };
+
+export type PlayerLookup = { player_uuid: string; player_name: string; seen_at: string };
 
 export class GatewayError extends Error {
   constructor(readonly code: string, message: string) {
@@ -68,6 +73,13 @@ export type Gateway = {
     dataVersion: number | null; allowVersionMismatch: boolean;
   }): Promise<ClaimResult>;
   cancelTransfer(args: { server: string; actor: string; key: string }): Promise<{ outcome: string; transfer_id: string | null }>;
+  approveTransfer(args: {
+    server: string; actor: string; actorName: string; key: string; staff: boolean;
+  }): Promise<{ outcome: string; transfer_id: string | null; claim_key: string | null; policy: string | null }>;
+  rejectTransfer(args: {
+    server: string; actor: string; actorName: string; key: string; staff: boolean; reason: string | null;
+  }): Promise<{ outcome: string; transfer_id: string | null }>;
+  resolvePlayer(args: { name: string }): Promise<PlayerLookup[]>;
   listTransfers(args: { server: string; uuid: string; limit: number }): Promise<InboxRow[]>;
   logEvent(args: {
     actor: string | null; server: string; action: string; outcome: string;
@@ -177,6 +189,36 @@ export function createPostgrestGateway(config = resolveConfig()): Gateway {
         p_uuid: args.uuid,
         p_limit: args.limit,
       });
+    },
+
+    async approveTransfer(args) {
+      const rows = await rpc<{ outcome: string; transfer_id: string | null; claim_key: string | null; policy: string | null }[]>(
+        'approve_transfer',
+        {
+          p_server: args.server,
+          p_actor: args.actor,
+          p_actor_name: args.actorName,
+          p_claim_key: args.key,
+          p_is_staff: args.staff,
+        },
+      );
+      return rows[0];
+    },
+
+    async rejectTransfer(args) {
+      const rows = await rpc<{ outcome: string; transfer_id: string | null }[]>('reject_transfer', {
+        p_server: args.server,
+        p_actor: args.actor,
+        p_actor_name: args.actorName,
+        p_claim_key: args.key,
+        p_is_staff: args.staff,
+        p_reason: args.reason,
+      });
+      return rows[0];
+    },
+
+    async resolvePlayer(args) {
+      return rpc<PlayerLookup[]>('resolve_player', { p_name: args.name });
     },
 
     async logEvent(args) {

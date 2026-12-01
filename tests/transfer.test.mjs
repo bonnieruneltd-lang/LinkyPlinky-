@@ -1,6 +1,6 @@
 import test, { after, before, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { createBridge, createTransfer, claimTransfer, scalar } from './lib/bridge.mjs';
+import { createBridge, createTransfer, claimTransfer, approveTransfer, scalar } from './lib/bridge.mjs';
 
 const ALICE = '11111111-1111-4111-8111-111111111111';
 const BOB = '22222222-2222-4222-8222-222222222222';
@@ -96,8 +96,15 @@ test('another account cannot claim someone else\'s key, and the attempt is count
   assert.equal(real.outcome, 'claimed');
 });
 
-test('a designated recipient (gift) can claim', async () => {
+test('a designated recipient must accept a gift before claiming it', async () => {
   const created = await createTransfer(db, { owner: ALICE, recipient: BOB, recipientName: 'Bob' });
+
+  const early = await claimTransfer(db, { claimer: BOB, claimerName: 'Bob', key: created.claim_key });
+  assert.equal(early.outcome, 'awaiting_approval', 'gifts are gated by the receiving server');
+
+  const approved = await approveTransfer(db, { actor: BOB, actorName: 'Bob', key: created.claim_key });
+  assert.equal(approved.outcome, 'approved');
+
   const got = await claimTransfer(db, { claimer: BOB, claimerName: 'Bob', key: created.claim_key });
   assert.equal(got.outcome, 'claimed');
   assert.equal(got.item_count, 1);
@@ -167,6 +174,7 @@ test('inbox lists outgoing and incoming keys with a TTL countdown', async () => 
   const outgoing = await db.query(`select * from bridge.list_transfers('folia-main', $1)`, [ALICE]);
   assert.equal(outgoing.rows[0].direction, 'outgoing');
 
+  await approveTransfer(db, { actor: BOB, actorName: 'Bob', key: out.claim_key });
   await claimTransfer(db, { claimer: BOB, key: out.claim_key });
   const after = await db.query(`select * from bridge.list_transfers('forge-main', $1)`, [BOB]);
   assert.equal(after.rows.length, 0);

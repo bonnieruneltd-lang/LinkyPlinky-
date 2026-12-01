@@ -99,14 +99,15 @@ for (const [fn, args] of REQUIRED_FUNCTIONS) {
 
 console.log('\nRegistered servers');
 try {
-  const servers = await select(config, 'servers', 'select=id,loader,enabled,last_seen_at&order=id');
+  const servers = await select(config, 'servers', 'select=id,loader,enabled,last_seen_at,gift_policy,allow_gifts&order=id');
   if (!servers?.length) {
     bad('no game servers registered', 'run: node scripts/register-server.mjs --id folia-main --loader folia');
   } else {
     for (const server of servers) {
       const seen = server.last_seen_at ? new Date(server.last_seen_at).toISOString() : 'never';
+      const gifts = server.allow_gifts ? `gifts: ${server.gift_policy}` : 'gifts: disabled (send)';
       ok(`${server.id} (${server.loader})`,
-        `${server.enabled ? 'enabled' : 'DISABLED'}, last seen ${seen}`);
+        `${server.enabled ? 'enabled' : 'DISABLED'}, ${gifts}, last seen ${seen}`);
     }
   }
 } catch (error) {

@@ -38,9 +38,17 @@ public final class BridgeActions {
     }
 
     public static void send(ServerPlayer player, List<ItemStack> stacks) {
+        send(player, stacks, null, null);
+    }
+
+    public static void send(ServerPlayer player, List<ItemStack> stacks, PlayerRef recipient, String note) {
         BridgeResult<BridgeSettings> settings = ForgeBridgeConfig.settings();
         if (settings.failed()) {
             player.sendSystemMessage(Msg.error(settings.message()));
+            return;
+        }
+        if (recipient != null && recipient.uuid().equalsIgnoreCase(player.getUUID().toString())) {
+            player.sendSystemMessage(Msg.error("That is you - leave the target out to keep the items yours."));
             return;
         }
 
@@ -54,11 +62,12 @@ public final class BridgeActions {
         PlayerRef owner = ref(player);
         TransferPayload payload = TransferPayload.of(player.server.getServerVersion(), dataVersion(player), "forge", items);
         int count = items.size();
+        boolean gift = recipient != null;
 
         ItemBridgeForge.service().submit(() -> {
             BridgeResult<Receipts.Send> result = ItemBridgeForge.service()
                     .client(settings.value())
-                    .send(owner, payload, null, null, ForgeBridgeConfig.ttlMinutes());
+                    .send(owner, payload, note, recipient, ForgeBridgeConfig.ttlMinutes());
 
             player.server.execute(() -> {
                 if (result.failed()) {
@@ -72,9 +81,45 @@ public final class BridgeActions {
                     return;
                 }
                 Receipts.Send receipt = result.value();
-                player.sendSystemMessage(Msg.success("Parked " + count + " stack(s) at the bridge."));
+                player.sendSystemMessage(Msg.success(gift
+                        ? "Parked " + count + " stack(s) for " + recipient.name() + "."
+                        : "Parked " + count + " stack(s) at the bridge."));
                 player.sendSystemMessage(Msg.key(receipt.key(), humanDuration(receipt.expiresAt())));
-                player.sendSystemMessage(Msg.info("Claim it on your other server with /bridge claim " + receipt.key()));
+                player.sendSystemMessage(Msg.info(gift
+                        ? recipient.name() + " must run /bridge accept " + receipt.key()
+                          + "; this server's gift policy may also need staff approval."
+                        : "Claim it on your other server with /bridge claim " + receipt.key()));
+            });
+        });
+    }
+
+    /** Resolves the target against known bridge accounts, then opens the locker. */
+    public static void openGiftLocker(ServerPlayer player, String targetName, String note) {
+        BridgeResult<BridgeSettings> settings = ForgeBridgeConfig.settings();
+        if (settings.failed()) {
+            player.sendSystemMessage(Msg.error(settings.message()));
+            return;
+        }
+        ItemBridgeForge.service().submit(() -> {
+            BridgeResult<Receipts.KnownPlayer> resolved = ItemBridgeForge.service()
+                    .client(settings.value()).resolvePlayer(targetName);
+
+            player.server.execute(() -> {
+                if (resolved.failed()) {
+                    player.sendSystemMessage(Msg.error(resolved.message()));
+                    if ("not_found".equals(resolved.error())) {
+                        player.sendSystemMessage(Msg.info(
+                                "That account has to use the bridge once (on any server) before it can receive items."));
+                    }
+                    return;
+                }
+                Receipts.KnownPlayer target = resolved.value();
+                if (target.uuid().equalsIgnoreCase(player.getUUID().toString())) {
+                    player.sendSystemMessage(Msg.error("That is you - use /bridge send instead."));
+                    return;
+                }
+                LockerMenu.open(player, ForgeBridgeConfig.menuRows(),
+                        new PlayerRef(target.uuid(), target.name()), note);
             });
         });
     }
@@ -120,6 +165,52 @@ public final class BridgeActions {
                             + payload.mcVersion() + " could not be read by this server version and were skipped."));
                 }
             });
+        });
+    }
+
+    public static void acceptGift(ServerPlayer player, String key) {
+        approve(player, key, false);
+    }
+
+    public static void approveGift(ServerPlayer player, String key) {
+        approve(player, key, true);
+    }
+
+    private static void approve(ServerPlayer player, String key, boolean staff) {
+        BridgeResult<BridgeSettings> settings = ForgeBridgeConfig.settings();
+        if (settings.failed()) {
+            player.sendSystemMessage(Msg.error(settings.message()));
+            return;
+        }
+        PlayerRef actor = ref(player);
+        ItemBridgeForge.service().submit(() -> {
+            BridgeResult<Receipts.Approval> result = ItemBridgeForge.service()
+                    .client(settings.value()).approve(actor, key, staff);
+            player.server.execute(() -> {
+                if (result.failed()) {
+                    player.sendSystemMessage(Msg.error(result.message()));
+                    return;
+                }
+                Receipts.Approval approval = result.value();
+                player.sendSystemMessage(Msg.success("Approved " + approval.key() + " (" + approval.policy()
+                        + "). Claim it with /bridge claim " + approval.key()));
+            });
+        });
+    }
+
+    public static void rejectGift(ServerPlayer player, String key, boolean staff, String reason) {
+        BridgeResult<BridgeSettings> settings = ForgeBridgeConfig.settings();
+        if (settings.failed()) {
+            player.sendSystemMessage(Msg.error(settings.message()));
+            return;
+        }
+        PlayerRef actor = ref(player);
+        ItemBridgeForge.service().submit(() -> {
+            BridgeResult<Void> result = ItemBridgeForge.service()
+                    .client(settings.value()).reject(actor, key, staff, reason);
+            player.server.execute(() -> player.sendSystemMessage(result.failed()
+                    ? Msg.error(result.message())
+                    : Msg.success("Rejected " + key + "; the items are gone.")));
         });
     }
 

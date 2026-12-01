@@ -83,7 +83,15 @@ public final class ItemBridgeFoliaPlugin extends JavaPlugin {
     // -------------------------------------------------------------- transfers
 
     public void sendToBridge(Player player, List<ItemStack> stacks) {
+        sendToBridge(player, stacks, null, null);
+    }
+
+    public void sendToBridge(Player player, List<ItemStack> stacks, PlayerRef recipient, String note) {
         if (!ready(player)) {
+            return;
+        }
+        if (recipient != null && recipient.uuid().equals(player.getUniqueId().toString())) {
+            player.sendMessage(Messages.error("That is you - leave the target out to keep the items yours."));
             return;
         }
         List<ItemDto> items = ItemCodec.encodeAll(stacks);
@@ -95,10 +103,11 @@ public final class ItemBridgeFoliaPlugin extends JavaPlugin {
         PlayerRef owner = toRef(player);
         TransferPayload payload = TransferPayload.of(getServer().getMinecraftVersion(), dataVersion(), "folia", items);
         int count = items.size();
+        boolean gift = recipient != null;
 
         runAsync(() -> {
             BridgeResult<Receipts.Send> result = bridgeConfig.client()
-                    .send(owner, payload, null, null, bridgeConfig.ttlMinutes());
+                    .send(owner, payload, note, recipient, bridgeConfig.ttlMinutes());
 
             runFor(player, () -> {
                 if (result.failed()) {
@@ -108,12 +117,91 @@ public final class ItemBridgeFoliaPlugin extends JavaPlugin {
                     return;
                 }
                 Receipts.Send receipt = result.value();
-                player.sendMessage(Messages.success("Parked <white><count></white> stack(s) at the bridge.",
-                        "count", String.valueOf(count)));
+                player.sendMessage(Messages.success(gift
+                                ? "Parked <white><count></white> stack(s) for <white><who></white>."
+                                : "Parked <white><count></white> stack(s) at the bridge.",
+                        "count", String.valueOf(count),
+                        "who", gift ? recipient.name() : "you"));
                 player.sendMessage(Messages.key(receipt.key(), humanDuration(receipt.expiresAt())));
-                player.sendMessage(Messages.info("Claim it on your other server with <white>/bridge claim <key></white>.",
-                        "key", receipt.key()));
+                player.sendMessage(Messages.info(gift
+                                ? "<who> has to accept it with <white>/bridge accept <key></white>; "
+                                  + "your server policy may also need staff approval."
+                                : "Claim it on your other server with <white>/bridge claim <key></white>.",
+                        "key", receipt.key(), "who", gift ? recipient.name() : "They"));
             });
+        });
+    }
+
+    /** Resolves a name against known bridge accounts, then opens the locker for it. */
+    public void openGiftLocker(Player player, String targetName, String note) {
+        if (!ready(player)) {
+            return;
+        }
+        runAsync(() -> {
+            BridgeResult<Receipts.KnownPlayer> resolved = bridgeConfig.client().resolvePlayer(targetName);
+            runFor(player, () -> {
+                if (resolved.failed()) {
+                    player.sendMessage(Messages.error("<message>", "message", resolved.message()));
+                    if ("not_found".equals(resolved.error())) {
+                        player.sendMessage(Messages.info("That account has to use the bridge once "
+                                + "(any server) before it can receive items."));
+                    }
+                    return;
+                }
+                Receipts.KnownPlayer target = resolved.value();
+                if (target.uuid().equalsIgnoreCase(player.getUniqueId().toString())) {
+                    player.sendMessage(Messages.error("That is you - use <white>/bridge send</white> instead."));
+                    return;
+                }
+                PlayerRef recipient = new PlayerRef(target.uuid(), target.name());
+                TransferMenu menu = new TransferMenu(bridgeConfig().menuSize(), player.getUniqueId(),
+                        Messages.mm("<dark_gray>Gift to <white><who></white><gray> - close to park",
+                                "who", recipient.name()),
+                        recipient, note);
+                player.openInventory(menu.getInventory());
+            });
+        });
+    }
+
+    public void acceptGift(Player player, String key) {
+        approve(player, key, false);
+    }
+
+    public void approveGift(Player player, String key) {
+        approve(player, key, true);
+    }
+
+    private void approve(Player player, String key, boolean staff) {
+        if (!ready(player)) {
+            return;
+        }
+        PlayerRef actor = toRef(player);
+        runAsync(() -> {
+            BridgeResult<Receipts.Approval> result = bridgeConfig.client().approve(actor, key, staff);
+            runFor(player, () -> {
+                if (result.failed()) {
+                    player.sendMessage(Messages.error("<message>", "message", result.message()));
+                    return;
+                }
+                Receipts.Approval approval = result.value();
+                player.sendMessage(Messages.success("Approved <white><key></white> (<white><policy></white>). "
+                                + "Claim it with <white>/bridge claim <key></white>.",
+                        "key", approval.key() == null ? key : approval.key(),
+                        "policy", approval.policy()));
+            });
+        });
+    }
+
+    public void rejectGift(Player player, String key, boolean staff, String reason) {
+        if (!ready(player)) {
+            return;
+        }
+        PlayerRef actor = toRef(player);
+        runAsync(() -> {
+            BridgeResult<Void> result = bridgeConfig.client().reject(actor, key, staff, reason);
+            runFor(player, () -> player.sendMessage(result.failed()
+                    ? Messages.error("<message>", "message", result.message())
+                    : Messages.success("Rejected <white><key></white>; the items are gone.", "key", key)));
         });
     }
 

@@ -12,7 +12,10 @@ import { randomBytes } from 'node:crypto';
 import { resolveBackend, rpc, mask } from './lib/supabase.mjs';
 
 function parseArgs(argv) {
-  const args = { loader: 'other', name: null, id: null, maxPending: 10, maxItems: 36, ttlMinutes: 10080, json: false };
+  const args = {
+    loader: 'other', name: null, id: null, maxPending: 10, maxItems: 36, ttlMinutes: 10080,
+    giftPolicy: 'require_recipient', allowGifts: true, json: false,
+  };
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
     if (arg === '--id') args.id = argv[++i];
@@ -21,11 +24,15 @@ function parseArgs(argv) {
     else if (arg === '--max-pending') args.maxPending = Number(argv[++i]);
     else if (arg === '--max-items') args.maxItems = Number(argv[++i]);
     else if (arg === '--ttl-minutes') args.ttlMinutes = Number(argv[++i]);
+    else if (arg === '--gift-policy') args.giftPolicy = argv[++i];
+    else if (arg === '--no-gifts-sent') args.allowGifts = false;
     else if (arg === '--json') args.json = true;
     else if (arg === '--help' || arg === '-h') args.help = true;
   }
   return args;
 }
+
+const GIFT_POLICIES = ['open', 'require_recipient', 'require_staff', 'deny'];
 
 function usage() {
   console.log(`Usage: node scripts/register-server.mjs --id <id> --loader <folia|forge> [options]
@@ -37,7 +44,14 @@ Options:
   --max-pending <n>     how many unclaimed keys one player may hold (default 10)
   --max-items <n>       item cap per transfer (default 36)
   --ttl-minutes <n>     default key lifetime (default 10080 = 7 days)
-  --json                machine readable output
+
+Gift policy (what THIS server does when another account sends items to one of
+its players):
+  --gift-policy open              accept automatically (default: require_recipient)
+  --gift-policy require_recipient the recipient must run /bridge accept
+  --gift-policy require_staff     staff must run /bridge approve
+  --gift-policy deny              refuse gifts entirely
+  --no-gifts-sent                 players here may not gift to other accounts
 
 Environment (or secrets/bridge.env):
   SUPABASE_URL          https://<project>.supabase.co
@@ -57,6 +71,10 @@ if (!args.id || !/^[a-z0-9][a-z0-9_-]{1,31}$/.test(args.id)) {
   console.error('error: --id is required and must be 2..32 chars of [a-z0-9_-]');
   process.exit(2);
 }
+if (!GIFT_POLICIES.includes(args.giftPolicy)) {
+  console.error(`error: --gift-policy must be one of ${GIFT_POLICIES.join(', ')}`);
+  process.exit(2);
+}
 
 const config = resolveBackend();
 const token = tokenFor(args.id);
@@ -72,6 +90,8 @@ try {
     p_max_items: args.maxItems,
     p_max_bytes: 262144,
     p_ttl_minutes: args.ttlMinutes,
+    p_gift_policy: args.giftPolicy,
+    p_allow_gifts: args.allowGifts,
   });
 } catch (error) {
   console.error(`error: could not register "${args.id}": ${error.message}`);
@@ -87,13 +107,20 @@ try {
 const endpoint = `${config.url}/functions/v1/bridge`;
 
 if (args.json) {
-  console.log(JSON.stringify({ serverId: args.id, token, endpoint }, null, 2));
+  console.log(JSON.stringify({
+    serverId: args.id,
+    token,
+    endpoint,
+    giftPolicy: args.giftPolicy,
+    allowGifts: args.allowGifts,
+  }, null, 2));
   process.exit(0);
 }
 
 console.log(`
 Registered "${args.id}" (${args.loader}) against ${config.url}
-Secret key used: ${mask(config.key)}
+  gift policy : ${args.giftPolicy}${args.allowGifts ? '' : ' (this server may not send gifts)'}
+  secret key  : ${mask(config.key)}
 
   TOKEN (copy it now, it is not recoverable): ${token}
 

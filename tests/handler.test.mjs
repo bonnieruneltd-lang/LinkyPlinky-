@@ -35,10 +35,27 @@ function fakeGateway(overrides = {}) {
       calls.push({ fn: 'cancelTransfer', args });
       return { outcome: 'cancelled', transfer_id: '11111111-2222-4333-8444-555555555555' };
     },
+    async approveTransfer(args) {
+      calls.push({ fn: 'approveTransfer', args });
+      return { outcome: 'approved', transfer_id: '11111111-2222-4333-8444-555555555555',
+               claim_key: args.key, policy: 'require_recipient' };
+    },
+    async rejectTransfer(args) {
+      calls.push({ fn: 'rejectTransfer', args });
+      return { outcome: 'rejected', transfer_id: '11111111-2222-4333-8444-555555555555' };
+    },
+    async resolvePlayer(args) {
+      calls.push({ fn: 'resolvePlayer', args });
+      if (args.name.toLowerCase() === 'bob') {
+        return [{ player_uuid: BOB.uuid, player_name: 'Bob', seen_at: '2026-01-01T00:00:00Z' }];
+      }
+      return [];
+    },
     async listTransfers(args) {
       calls.push({ fn: 'listTransfers', args });
       return [{ claim_key: 'AB12-CD34', transfer_id: '11111111-2222-4333-8444-555555555555',
-                direction: 'outgoing', source_server: 'folia-main', item_count: 1, note: null,
+                direction: 'incoming', state: 'awaiting_approval', requires_approval: true,
+                counterparty: 'Alice', source_server: 'folia-main', item_count: 1, note: 'hi',
                 created_at: '2026-01-01T00:00:00Z', expires_at: '2026-01-08T00:00:00Z',
                 expires_in_seconds: 604800 }];
     },
@@ -210,4 +227,107 @@ test('CORS preflight is answered', async () => {
   const res = await handler()(new Request('https://proj.supabase.co/functions/v1/bridge/send', { method: 'OPTIONS' }));
   assert.equal(res.status, 204);
   assert.equal(res.headers.get('access-control-allow-origin'), '*');
+
+test('approve forwards the staff flag and echo the resulting policy', async () => {
+  const gateway = fakeGateway();
+  const res = await createBridgeHandler({ gateway })(request('approve', {
+    body: { player: BOB, key: 'ab12cd34', staff: true },
+  }));
+  assert.equal(res.status, 200);
+  const body = await res.json();
+  assert.equal(body.ok, true);
+  assert.equal(body.policy, 'require_recipient');
+  assert.equal(body.approvedBy, 'staff');
+
+  const call = gateway.calls.find((c) => c.fn === 'approveTransfer');
+  assert.equal(call.args.key, 'AB12-CD34', 'the key is normalised before it is sent');
+  assert.equal(call.args.staff, true);
+  assert.equal(call.args.actor, BOB.uuid);
+});
+
+test('approve defaults to non-staff when the server does not assert it', async () => {
+  const gateway = fakeGateway();
+  await createBridgeHandler({ gateway })(request('approve', { body: { player: BOB, key: 'AB12-CD34' } }));
+  assert.equal(gateway.calls.find((c) => c.fn === 'approveTransfer').args.staff, false);
+});
+
+test('approval failures map to friendly statuses', async () => {
+  const cases = [
+    ['not_recipient', 403],
+    ['staff_approval_required', 403],
+    ['gift_disabled', 403],
+    ['already_approved', 409],
+    ['awaiting_approval', 409],
+    ['not_found', 404],
+  ];
+  for (const [outcome, status] of cases) {
+    const res = await handler({
+      approveTransfer: async () => ({ outcome, transfer_id: null, claim_key: null, policy: null }),
+    })(request('approve', { body: { player: BOB, key: 'AB12-CD34' } }));
+    assert.equal(res.status, status, `${outcome} should be ${status}`);
+    assert.equal((await res.json()).error, outcome);
+  }
+});
+
+test('reject passes the reason and reports success', async () => {
+  const gateway = fakeGateway();
+  const res = await createBridgeHandler({ gateway })(request('reject', {
+    body: { player: BOB, key: 'AB12-CD34', staff: true, reason: 'duped items' },
+  }));
+  assert.equal(res.status, 200);
+  const call = gateway.calls.find((c) => c.fn === 'rejectTransfer');
+  assert.equal(call.args.reason, 'duped items');
+  assert.equal(call.args.staff, true);
+});
+
+test('reject refuses an over-long reason', async () => {
+  const gateway = fakeGateway();
+  const res = await createBridgeHandler({ gateway })(request('reject', {
+    body: { player: BOB, key: 'AB12-CD34', reason: 'x'.repeat(500) },
+  }));
+  assert.equal(res.status, 400);
+  assert.equal(gateway.calls.some((c) => c.fn === 'rejectTransfer'), false);
+});
+
+test('players lookup resolves a known account and 404s an unknown one', async () => {
+  const ok = await handler()(request('players?name=Bob', { method: 'GET' }));
+  assert.equal(ok.status, 200);
+  const body = await ok.json();
+  assert.equal(body.uuid, BOB.uuid);
+  assert.equal(body.name, 'Bob');
+
+  const missing = await handler()(request('players?name=Carol', { method: 'GET' }));
+  assert.equal(missing.status, 404);
+  assert.equal((await missing.json()).error, 'not_found');
+
+  const invalid = await handler()(request('players?name=%20bad%20name!', { method: 'GET' }));
+  assert.equal(invalid.status, 400);
+});
+
+test('inbox exposes gift state so the client knows approval is pending', async () => {
+  const res = await handler()(request(`inbox?uuid=${BOB.uuid}`, { method: 'GET' }));
+  const body = await res.json();
+  assert.equal(body.transfers[0].state, 'awaiting_approval');
+  assert.equal(body.transfers[0].requiresApproval, true);
+  assert.equal(body.transfers[0].counterparty, 'Alice');
+});
+
+test('claim surfaces the awaiting-approval gate', async () => {
+  const res = await handler({
+    claimTransfer: async () => ({ outcome: 'awaiting_approval', transfer_id: null, claim_key: 'AB12-CD34',
+      payload: null, item_count: null, minecraft_version: null, data_version: null, expires_at: null }),
+  })(request('claim', { body: { player: BOB, key: 'AB12-CD34' } }));
+  assert.equal(res.status, 409);
+  assert.equal((await res.json()).error, 'awaiting_approval');
+});
+
+test('a gift from a server that forbids gifts is refused', async () => {
+  const res = await handler({
+    createTransfer: async () => ({ outcome: 'gifts_disabled', claim_key: null, transfer_id: null,
+      expires_at: null, pending: 0 }),
+  })(request('send', { body: { player: ALICE, recipient: BOB, payload: PAYLOAD } }));
+  assert.equal(res.status, 403);
+  assert.equal((await res.json()).error, 'gifts_disabled');
+});
+
 });
