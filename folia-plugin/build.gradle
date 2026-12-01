@@ -1,0 +1,74 @@
+plugins {
+    id 'java'
+}
+
+group = 'dev.linkypinky.itembridge'
+version = project.findProperty('pluginVersion') ?: '1.0.0'
+
+java {
+    toolchain {
+        languageVersion = JavaLanguageVersion.of(21)
+    }
+}
+
+repositories {
+    mavenCentral()
+    maven {
+        name = 'papermc'
+        url = uri('https://repo.papermc.io/repository/maven-public/')
+    }
+}
+
+dependencies {
+    // Paper's API already contains Folia's region schedulers (1.20+), which is
+    // exactly the surface this plugin needs to be Folia-safe.
+    compileOnly 'io.papermc.paper:paper-api:1.21.1-R0.1-SNAPSHOT'
+}
+
+// The shared core is compiled straight into the plugin jar: no shading plugin,
+// no nested-jar loader, and the exact same sources are compiled into the mod.
+sourceSets {
+    main {
+        java {
+            srcDir '../core/src/main/java'
+        }
+    }
+    test {
+        java {
+            srcDir '../core/src/test/java'
+        }
+    }
+}
+
+processResources {
+    filesMatching('plugin.yml') {
+        expand(version: project.version)
+    }
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
+    options.compilerArgs << '-Xlint:all' << '-parameters'
+}
+
+// Runs the dependency-free core test suite as part of `check`.
+tasks.register('selfTest', JavaExec) {
+    group = 'verification'
+    description = 'Runs the shared-core self test harness.'
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'dev.linkypinky.bridge.core.CoreSelfTest'
+}
+
+tasks.named('check') {
+    dependsOn 'selfTest'
+}
+
+jar {
+    archiveBaseName = 'ItemBridge-Folia'
+    manifest {
+        attributes(
+                'Implementation-Title': 'ItemBridge (Folia)',
+                'Implementation-Version': project.version,
+        )
+    }
+}

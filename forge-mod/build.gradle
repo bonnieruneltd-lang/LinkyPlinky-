@@ -1,0 +1,114 @@
+plugins {
+    id 'java'
+    id 'net.minecraftforge.gradle' version '[6.0.24,6.2)'
+}
+
+version = project.findProperty('modVersion') ?: '1.0.0'
+group = 'dev.linkypinky.itembridge'
+
+base {
+    archivesName = 'itembridge-forge'
+}
+
+java {
+    toolchain {
+        languageVersion = JavaLanguageVersion.of(21)
+    }
+}
+
+minecraft {
+    // Official (Mojang) mappings: no licence friction, and 1.21.1 is old enough
+    // that every ForgeGradle version in the 6.0.x line handles it.
+    mappings channel: 'official', version: '1.21.1'
+
+    runs {
+        server {
+            workingDirectory project.file('run')
+            property 'forge.logging.console.level', 'debug'
+            mods {
+                itembridge {
+                    source sourceSets.main
+                }
+            }
+        }
+        client {
+            workingDirectory project.file('run')
+            property 'forge.logging.console.level', 'debug'
+            mods {
+                itembridge {
+                    source sourceSets.main
+                }
+            }
+        }
+    }
+}
+
+repositories {
+    mavenCentral()
+    maven {
+        name = 'MinecraftForge'
+        url = uri('https://maven.minecraftforge.net/')
+    }
+}
+
+dependencies {
+    minecraft 'net.minecraftforge:forge:1.21.1-52.1.21'
+}
+
+// The shared core is compiled into the mod jar directly: no shading plugin and
+// literally the same sources that the Folia plugin ships.
+sourceSets {
+    main {
+        java {
+            srcDir '../core/src/main/java'
+        }
+    }
+    test {
+        java {
+            srcDir '../core/src/test/java'
+        }
+    }
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
+    options.compilerArgs << '-Xlint:all,-processing' << '-parameters'
+}
+
+tasks.named('processResources', ProcessResources).configure {
+    var replaceProperties = [
+            minecraft_version: '1.21.1',
+            forge_version    : '52.1.21',
+            mod_version      : project.version,
+            mod_id           : 'itembridge',
+    ]
+    inputs.properties replaceProperties
+
+    filesMatching(['META-INF/mods.toml', 'pack.mcmeta']) {
+        expand replaceProperties
+    }
+}
+
+tasks.register('selfTest', JavaExec) {
+    group = 'verification'
+    description = 'Runs the shared-core self test harness.'
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'dev.linkypinky.bridge.core.CoreSelfTest'
+}
+
+tasks.named('check') {
+    dependsOn 'selfTest'
+}
+
+jar {
+    manifest {
+        attributes([
+                'Specification-Title'     : 'itembridge',
+                'Specification-Vendor'    : 'LinkyPlinky',
+                'Specification-Version'   : '1',
+                'Implementation-Title'    : 'ItemBridge (Forge)',
+                'Implementation-Version'  : project.version,
+                'Implementation-Vendor'   : 'LinkyPlinky',
+        ])
+    }
+}

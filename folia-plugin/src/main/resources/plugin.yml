@@ -1,0 +1,20 @@
+name: ItemBridge
+version: '${version}'
+main: dev.linkypinky.bridge.folia.ItemBridgeFoliaPlugin
+api-version: '1.21'
+folia-supported: true
+description: Move items between your Folia and Forge servers with claim keys.
+author: LinkyPlinky
+website: https://github.com/bonnieruneltd-lang/LinkyPlinky-
+commands:
+  bridge:
+    description: Send items to your other server, or claim a key.
+    usage: /bridge <send|claim|list|cancel|status|reload> [args]
+    aliases: [ib, linky]
+permissions:
+  itembridge.use:
+    description: Send and claim cross-server transfers
+    default: true
+  itembridge.admin:
+    description: Inspect bridge status and reload the configuration
+    default: op

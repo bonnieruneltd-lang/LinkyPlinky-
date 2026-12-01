@@ -1,0 +1,38 @@
+# Local Supabase CLI configuration (supabase start).
+# The important line for ItemBridge is `schemas` under [api]: the bridge lives in
+# its own schema so that nothing is reachable with an anon key.
+
+project_id = "linkyplinky-bridge"
+
+[api]
+enabled = true
+port = 54321
+# `bridge` must be exposed for the edge function to call its RPCs.
+schemas = ["public", "bridge"]
+extra_search_path = ["public", "extensions"]
+max_rows = 1000
+
+[db]
+port = 54322
+shadow_port = 54320
+major_version = 15
+
+[db.pooler]
+enabled = false
+
+[studio]
+enabled = true
+port = 54323
+
+[edge_runtime]
+enabled = true
+policy = "per_worker"
+
+[auth]
+enabled = true
+site_url = "http://localhost:3000"
+
+[functions.bridge]
+# Game servers cannot present a Supabase JWT, so the function authenticates them
+# itself against bridge.servers.token_hash.
+verify_jwt = false

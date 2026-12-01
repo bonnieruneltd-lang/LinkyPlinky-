@@ -1,0 +1,40 @@
+# --- secrets / local configuration -------------------------------------------
+# NEVER commit real credentials. `secrets/*.env` holds the Supabase service key
+# and the per-server bridge tokens.
+secrets/*.env
+!secrets/*.env.example
+.env
+.env.local
+
+# --- build output -------------------------------------------------------------
+.gradle/
+build/
+out/
+target/
+*.class
+*.jar
+!gradle/wrapper/gradle-wrapper.jar
+
+# --- java / ide ---------------------------------------------------------------
+.idea/
+*.iml
+.vscode/
+.settings/
+.classpath
+.project
+bin/
+*.log
+run/
+
+# --- node ---------------------------------------------------------------------
+node_modules/
+npm-debug.log*
+coverage/
+.tooling/
+
+# --- minecraft dev caches -----------------------------------------------------
+forge-mod/.gradle/
+forge-mod/build/
+folia-plugin/.gradle/
+folia-plugin/build/
+folia-plugin/run/

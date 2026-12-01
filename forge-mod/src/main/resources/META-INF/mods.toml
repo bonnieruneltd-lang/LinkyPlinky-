@@ -1,0 +1,29 @@
+modLoader = "javafml"
+loaderVersion = "[52,)"
+license = "MIT"
+issueTrackerURL = "https://github.com/bonnieruneltd-lang/LinkyPlinky-/issues"
+
+[[mods]]
+modId = "itembridge"
+version = "${mod_version}"
+displayName = "ItemBridge"
+authors = "LinkyPlinky"
+description = '''
+Move items between your Forge server and your Folia server with short claim keys.
+Server-side only: vanilla clients can join, and the Supabase secret key never
+leaves the backend.
+'''
+
+[[dependencies.itembridge]]
+modId = "forge"
+type = "required"
+versionRange = "[52,)"
+ordering = "NONE"
+side = "BOTH"
+
+[[dependencies.itembridge]]
+modId = "minecraft"
+type = "required"
+versionRange = "[1.21.1,1.22)"
+ordering = "NONE"
+side = "BOTH"

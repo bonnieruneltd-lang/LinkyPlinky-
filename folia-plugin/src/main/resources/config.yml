@@ -1,0 +1,39 @@
+# ItemBridge (Folia) ---------------------------------------------------------
+# Copy this file to plugins/ItemBridge/config.yml and fill in the values you
+# got from `scripts/register-server.mjs`.
+#
+# NEVER put the Supabase service key here: game servers authenticate with their
+# own token, which only ever grants access to the transfer endpoints.
+
+bridge:
+  # Base URL of the deployed edge function.
+  endpoint: "https://YOUR-PROJECT.supabase.co/functions/v1/bridge"
+
+  # Must match the server id you registered.
+  server-id: "folia-main"
+
+  # Run `node scripts/register-server.mjs --id folia-main --loader folia` to mint
+  # one. Rotate it with the same command whenever it leaks.
+  # May also be supplied via the ITEMBRIDGE_TOKEN environment variable.
+  token: ""
+
+  allow-insecure-http: false
+  timeout-seconds: 15
+
+transfer:
+  # Default lifetime of a claim key, in minutes (7 days).
+  ttl-minutes: 10080
+  # How many rows the send menu has (3, 4 or 5 are sensible).
+  menu-rows: 3
+  # Refuse transfers with more stacks than this.
+  max-stacks: 36
+  # Allow claiming items recorded on a different Minecraft version. Off by
+  # default because item data is not portable between versions.
+  allow-cross-version-claims: false
+
+notifications:
+  # Tell players how many keys are waiting when they join.
+  on-join: true
+
+# Leave empty to disable. Set to a permission node to limit who can transfer.
+requires-permission: "itembridge.use"

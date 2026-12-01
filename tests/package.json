@@ -1,0 +1,17 @@
+{
+  "name": "itembridge-tests",
+  "version": "1.0.0",
+  "description": "Verification suite for ItemBridge: SQL, edge function and operator scripts",
+  "main": "index.js",
+  "scripts": {
+    "test": "node --test transfer.test.mjs security.test.mjs handler.test.mjs scripts.test.mjs"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs",
+  "dependencies": {
+    "@electric-sql/pglite": "^0.2.17"
+  },
+  "private": true
+}

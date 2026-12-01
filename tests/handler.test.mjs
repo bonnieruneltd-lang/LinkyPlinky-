@@ -1,0 +1,213 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createBridgeHandler } from '../supabase/functions/bridge/handler.ts';
+
+const ALICE = { uuid: '11111111-1111-4111-8111-111111111111', name: 'Alice' };
+const BOB = { uuid: '22222222-2222-4222-8222-222222222222', name: 'Bob' };
+const PAYLOAD = { format: 1, mcVersion: '1.21.1', dataVersion: 3955, items: [{ id: 'minecraft:diamond', count: 5, nbt: '' }] };
+
+function fakeGateway(overrides = {}) {
+  const calls = [];
+  const gateway = {
+    calls,
+    async authenticateServer(serverId, token) {
+      calls.push({ fn: 'authenticateServer', serverId, token });
+      if (token !== 'good-token') {
+        const err = new Error('Server token rejected.');
+        err.code = 'BRIDGE_AUTH_FAILED';
+        throw err;
+      }
+      return { id: serverId, display_name: serverId, loader: 'folia', enabled: true,
+               max_pending: 10, max_items: 36, max_payload_bytes: 262144, transfer_ttl_minutes: 10080 };
+    },
+    async createTransfer(args) {
+      calls.push({ fn: 'createTransfer', args });
+      return { outcome: 'created', claim_key: 'AB12-CD34', transfer_id: '11111111-2222-4333-8444-555555555555',
+               expires_at: '2030-01-01T00:00:00Z', pending: 1 };
+    },
+    async claimTransfer(args) {
+      calls.push({ fn: 'claimTransfer', args });
+      return { outcome: 'claimed', transfer_id: '11111111-2222-4333-8444-555555555555', claim_key: args.key,
+               payload: PAYLOAD, item_count: 1, minecraft_version: '1.21.1', data_version: 3955,
+               expires_at: '2030-01-01T00:00:00Z' };
+    },
+    async cancelTransfer(args) {
+      calls.push({ fn: 'cancelTransfer', args });
+      return { outcome: 'cancelled', transfer_id: '11111111-2222-4333-8444-555555555555' };
+    },
+    async listTransfers(args) {
+      calls.push({ fn: 'listTransfers', args });
+      return [{ claim_key: 'AB12-CD34', transfer_id: '11111111-2222-4333-8444-555555555555',
+                direction: 'outgoing', source_server: 'folia-main', item_count: 1, note: null,
+                created_at: '2026-01-01T00:00:00Z', expires_at: '2026-01-08T00:00:00Z',
+                expires_in_seconds: 604800 }];
+    },
+    async logEvent(args) { calls.push({ fn: 'logEvent', args }); },
+    async health() { return { servers: 2, pending: 1 }; },
+    ...overrides,
+  };
+  return gateway;
+}
+
+function request(path, { body, token = 'good-token', server = 'folia-main', method = 'POST' } = {}) {
+  const headers = { 'content-type': 'application/json' };
+  if (server) headers['x-bridge-server'] = server;
+  if (token) headers.authorization = `Bearer ${token}`;
+  return new Request(`https://proj.supabase.co/functions/v1/bridge/${path}`, {
+    method,
+    headers,
+    body: method === 'GET' ? undefined : JSON.stringify(body ?? {}),
+  });
+}
+
+function handler(overrides) {
+  return createBridgeHandler({ gateway: fakeGateway(overrides) });
+}
+
+test('rejects requests without a server credential', async () => {
+  const res = await handler()(request('send', { token: '', server: '' }));
+  assert.equal(res.status, 401);
+  const body = await res.json();
+  assert.equal(body.ok, false);
+  assert.equal(body.error, 'auth_failed');
+});
+
+test('rejects a bad server token and records the attempt', async () => {
+  const gateway = fakeGateway();
+  const res = await createBridgeHandler({ gateway })(request('send', { token: 'nope' }));
+  assert.equal(res.status, 401);
+  const logged = gateway.calls.find((c) => c.fn === 'logEvent');
+  assert.equal(logged.args.action, 'auth');
+  assert.equal(logged.args.outcome, 'auth_failed');
+});
+
+test('send parks the payload and returns a claim key', async () => {
+  const res = await handler()(request('send', { body: { player: ALICE, payload: PAYLOAD, note: 'to my forge base' } }));
+  assert.equal(res.status, 200);
+  const body = await res.json();
+  assert.equal(body.ok, true);
+  assert.equal(body.key, 'AB12-CD34');
+  assert.equal(body.itemCount, 1);
+});
+
+test('send forwards the parsed payload to the gateway', async () => {
+  const gateway = fakeGateway();
+  await createBridgeHandler({ gateway })(request('send', { body: { player: ALICE, payload: PAYLOAD } }));
+  const call = gateway.calls.find((c) => c.fn === 'createTransfer');
+  assert.equal(call.args.server, 'folia-main');
+  assert.equal(call.args.owner, ALICE.uuid);
+  assert.equal(call.args.itemCount, 1);
+  assert.ok(call.args.bytes > 0);
+});
+
+test('send rejects malformed payloads before touching the database', async () => {
+  const gateway = fakeGateway();
+  const res = await createBridgeHandler({ gateway })(request('send', {
+    body: { player: ALICE, payload: { format: 1, items: [{ id: 'Diamond Sword', count: 1 }] } },
+  }));
+  assert.equal(res.status, 400);
+  assert.equal(gateway.calls.some((c) => c.fn === 'createTransfer'), false);
+});
+
+test('send surfaces quota and rate limit outcomes', async () => {
+  const quota = handler({ createTransfer: async () => ({ outcome: 'quota_exceeded', claim_key: null, transfer_id: null, expires_at: null, pending: 10 }) });
+  const r1 = await quota(request('send', { body: { player: ALICE, payload: PAYLOAD } }));
+  assert.equal(r1.status, 409);
+  assert.equal((await r1.json()).error, 'quota_exceeded');
+
+  const limited = handler({ createTransfer: async () => ({ outcome: 'rate_limited', claim_key: null, transfer_id: null, expires_at: null, pending: 0 }) });
+  const r2 = await limited(request('send', { body: { player: ALICE, payload: PAYLOAD } }));
+  assert.equal(r2.status, 429);
+});
+
+
+test('claim hands back the item payload', async () => {
+  const res = await handler()(request('claim', { body: { player: ALICE, key: 'ab12cd34' } }));
+  assert.equal(res.status, 200);
+  const body = await res.json();
+  assert.equal(body.ok, true);
+  assert.deepEqual(body.payload, PAYLOAD);
+  assert.equal(body.key, 'AB12-CD34');
+});
+
+test('claim failures map to the right HTTP status', async () => {
+  const cases = [
+    ['not_found', 404],
+    ['not_yours', 403],
+    ['already_claimed', 409],
+    ['expired', 410],
+    ['cancelled', 410],
+    ['rate_limited', 429],
+  ];
+  for (const [outcome, status] of cases) {
+    const res = await handler({
+      claimTransfer: async () => ({ outcome, transfer_id: null, claim_key: null, payload: null, item_count: null, minecraft_version: null, data_version: null, expires_at: null }),
+    })(request('claim', { body: { player: ALICE, key: 'AB12-CD34' } }));
+    assert.equal(res.status, status, `${outcome} should be ${status}`);
+    assert.equal((await res.json()).error, outcome);
+  }
+});
+
+test('claim rejects a key that cannot exist', async () => {
+  const gateway = fakeGateway();
+  const res = await createBridgeHandler({ gateway })(request('claim', { body: { player: ALICE, key: 'hello' } }));
+  assert.equal(res.status, 400);
+  assert.equal((await res.json()).error, 'invalid_key');
+  assert.equal(gateway.calls.some((c) => c.fn === 'claimTransfer'), false);
+});
+
+test('gifting: a recipient is passed through', async () => {
+  const gateway = fakeGateway();
+  await createBridgeHandler({ gateway })(request('send', { body: { player: ALICE, recipient: BOB, payload: PAYLOAD } }));
+  const call = gateway.calls.find((c) => c.fn === 'createTransfer');
+  assert.equal(call.args.recipient, BOB.uuid);
+  assert.equal(call.args.recipientName, 'Bob');
+});
+
+test('cannot gift to yourself', async () => {
+  const res = await handler()(request('send', { body: { player: ALICE, recipient: ALICE, payload: PAYLOAD } }));
+  assert.equal(res.status, 400);
+});
+
+test('inbox requires a valid uuid and lists transfers', async () => {
+  const bad = await handler()(request('inbox?uuid=nope', { method: 'GET' }));
+  assert.equal(bad.status, 400);
+
+  const res = await handler()(request(`inbox?uuid=${ALICE.uuid}`, { method: 'GET' }));
+  assert.equal(res.status, 200);
+  const body = await res.json();
+  assert.equal(body.transfers.length, 1);
+  assert.equal(body.transfers[0].key, 'AB12-CD34');
+  assert.equal(body.transfers[0].expiresInSeconds, 604800);
+});
+
+test('cancel removes a pending key', async () => {
+  const res = await handler()(request('cancel', { body: { player: ALICE, key: 'AB12-CD34' } }));
+  assert.equal(res.status, 200);
+  assert.equal((await res.json()).ok, true);
+});
+
+test('health is public and reports bridge stats', async () => {
+  const res = await handler()(request('health', { method: 'GET', token: '', server: '' }));
+  assert.equal(res.status, 200);
+  const body = await res.json();
+  assert.equal(body.ok, true);
+  assert.equal(body.stats.servers, 2);
+});
+
+test('unknown routes and bad JSON are rejected cleanly', async () => {
+  assert.equal((await handler()(request('teleport', { body: {} }))).status, 400);
+
+  const raw = new Request('https://proj.supabase.co/functions/v1/bridge/send', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-bridge-server': 'folia-main', authorization: 'Bearer good-token' },
+    body: '{not json',
+  });
+  assert.equal((await handler()(raw)).status, 400);
+});
+
+test('CORS preflight is answered', async () => {
+  const res = await handler()(new Request('https://proj.supabase.co/functions/v1/bridge/send', { method: 'OPTIONS' }));
+  assert.equal(res.status, 204);
+  assert.equal(res.headers.get('access-control-allow-origin'), '*');
+});

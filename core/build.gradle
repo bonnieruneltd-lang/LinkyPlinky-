@@ -1,0 +1,37 @@
+plugins {
+    id 'java'
+}
+
+group = 'dev.linkypinky.itembridge'
+version = '1.0.0'
+
+java {
+    toolchain {
+        languageVersion = JavaLanguageVersion.of(21)
+    }
+}
+
+// The core has no third-party dependencies on purpose: it is compiled straight
+// into both the Folia plugin and the Forge mod, each of which already has its
+// own JSON library and neither of which should be forced to shade another.
+dependencies {
+}
+
+sourceSets {
+    test {
+        java {
+            srcDir 'src/test/java'
+        }
+    }
+}
+
+tasks.register('selfTest', JavaExec) {
+    group = 'verification'
+    description = 'Runs the dependency-free core self test harness.'
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'dev.linkypinky.bridge.core.CoreSelfTest'
+}
+
+tasks.named('check') {
+    dependsOn 'selfTest'
+}
