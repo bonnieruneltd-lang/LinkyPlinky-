@@ -12,7 +12,8 @@ public final class Receipts {
     }
 
     /** What the player gets back after parking items; the key is the ticket. */
-    public record Send(String key, String transferId, Instant expiresAt, int itemCount, int pending) {
+    public record Send(String key, String transferId, Instant expiresAt, int itemCount, int pending,
+                       boolean requiresApproval) {
         public static Send fromJson(Map<String, Object> body) {
             String key = Json.asString(body.get("key"), null);
             if (key == null) {
@@ -23,7 +24,36 @@ public final class Receipts {
                     Json.asString(body.get("transferId"), null),
                     parseInstant(Json.asString(body.get("expiresAt"), null)),
                     Json.asInt(body.get("itemCount"), 0),
-                    Json.asInt(body.get("pending"), 0));
+                    Json.asInt(body.get("pending"), 0),
+                    Json.asBoolean(body.get("requiresApproval"), true));
+        }
+
+        /** False when the two accounts already trust each other, so no accept step. */
+        public boolean trustedPair() {
+            return !requiresApproval;
+        }
+    }
+
+    /** One half of a mutual-trust pair. */
+    public record TrustedPeer(String uuid, String name, Instant since, Instant expiresAt) {
+        public static List<TrustedPeer> listFromJson(Map<String, Object> body) {
+            List<TrustedPeer> peers = new ArrayList<>();
+            List<Object> rows = Json.asList(body.get("trusted"));
+            if (rows == null) {
+                return peers;
+            }
+            for (Object row : rows) {
+                Map<String, Object> map = Json.asMap(row);
+                if (map == null) {
+                    continue;
+                }
+                peers.add(new TrustedPeer(
+                        Json.asString(map.get("uuid"), "?"),
+                        Json.asString(map.get("name"), "?"),
+                        parseInstant(Json.asString(map.get("since"), null)),
+                        parseInstant(Json.asString(map.get("expiresAt"), null))));
+            }
+            return peers;
         }
     }
 

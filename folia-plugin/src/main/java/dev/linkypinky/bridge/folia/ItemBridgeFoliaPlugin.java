@@ -123,11 +123,19 @@ public final class ItemBridgeFoliaPlugin extends JavaPlugin {
                         "count", String.valueOf(count),
                         "who", gift ? recipient.name() : "you"));
                 player.sendMessage(Messages.key(receipt.key(), humanDuration(receipt.expiresAt())));
-                player.sendMessage(Messages.info(gift
-                                ? "<who> has to accept it with <white>/bridge accept <key></white>; "
-                                  + "your server policy may also need staff approval."
-                                : "Claim it on your other server with <white>/bridge claim <key></white>.",
-                        "key", receipt.key(), "who", gift ? recipient.name() : "They"));
+                if (!gift) {
+                    player.sendMessage(Messages.info("Claim it on your other server with "
+                            + "<white>/bridge claim <key></white>.", "key", receipt.key()));
+                } else if (receipt.requiresApproval()) {
+                    player.sendMessage(Messages.info("<who> has to accept it with "
+                            + "<white>/bridge accept <key></white>.", "key", receipt.key(),
+                            "who", recipient.name()));
+                } else {
+                    // The pair already trusts each other: no second approval.
+                    player.sendMessage(Messages.info("<who> can claim it straight away with "
+                            + "<white>/bridge claim <key></white> - you two already trust each other.",
+                            "key", receipt.key(), "who", recipient.name()));
+                }
             });
         });
     }
@@ -202,6 +210,29 @@ public final class ItemBridgeFoliaPlugin extends JavaPlugin {
             runFor(player, () -> player.sendMessage(result.failed()
                     ? Messages.error("<message>", "message", result.message())
                     : Messages.success("Rejected <white><key></white>; the items are gone.", "key", key)));
+        });
+    }
+
+    /** Revokes the mutual trust this player has with another account. */
+    public void untrust(Player player, String targetName) {
+        if (!ready(player)) {
+            return;
+        }
+        PlayerRef actor = toRef(player);
+        runAsync(() -> {
+            BridgeResult<Receipts.KnownPlayer> resolved = bridgeConfig.client().resolvePlayer(targetName);
+            if (resolved.failed()) {
+                runFor(player, () -> player.sendMessage(Messages.error("<message>", "message", resolved.message())));
+                return;
+            }
+            Receipts.KnownPlayer other = resolved.value();
+            BridgeResult<Boolean> result = bridgeConfig.client()
+                    .untrust(actor, new PlayerRef(other.uuid(), other.name()));
+            runFor(player, () -> player.sendMessage(result.failed()
+                    ? Messages.error("<message>", "message", result.message())
+                    : result.value()
+                        ? Messages.success("You and <white><who></white> need approval again.", "who", other.name())
+                        : Messages.info("You were not trusting <white><who></white> anyway.", "who", other.name())));
         });
     }
 

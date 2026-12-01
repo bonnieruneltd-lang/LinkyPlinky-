@@ -237,6 +237,34 @@ public final class CoreSelfTest {
         check("player lookup succeeds", bob.ok() && "Bob".equals(bob.value().name()));
         check("player lookup encodes the name", lookupTransport.lastUrl.contains("players?name=Bob"));
 
+        // --- mutual trust ----------------------------------------------------
+        BridgeResult<Receipts.Send> pair = client(new FakeTransport("200", """
+                {"ok":true,"key":"AB12-CD34","expiresAt":"2030-01-01T00:00:00Z","itemCount":1,"pending":1,"requiresApproval":false}
+                """)).send(alice, payload, null, new PlayerRef("22222222-2222-4222-8222-222222222222", "Bob"), 60);
+        check("send reports the trust flag", pair.ok() && !pair.value().requiresApproval());
+        check("trusted pairs need no acceptance", pair.value().trustedPair());
+
+        FakeTransport pendingSend = new FakeTransport("200",
+                "{\"ok\":true,\"key\":\"AB12-CD34\",\"requiresApproval\":true}");
+        BridgeResult<Receipts.Send> gated = client(pendingSend).send(alice, payload, null,
+                new PlayerRef("22222222-2222-4222-8222-222222222222", "Bob"), null);
+        check("a new pair still needs approval", gated.ok() && gated.value().requiresApproval());
+
+        FakeTransport trustList = new FakeTransport("200", """
+                {"ok":true,"trusted":[{"uuid":"22222222-2222-4222-8222-222222222222","name":"Bob","since":"2026-01-01T00:00:00Z","expiresAt":"2026-01-08T00:00:00Z"}]}
+                """);
+        BridgeResult<List<Receipts.TrustedPeer>> peers = client(trustList).trustedPeers(alice);
+        check("trust list parses", peers.ok() && peers.value().size() == 1);
+        check("trust list keeps the name", "Bob".equals(peers.value().get(0).name()));
+        check("trust list uses /trust", trustList.lastUrl.contains("trust?uuid="));
+
+        FakeTransport untrustTransport = new FakeTransport("200", "{\"ok\":true,\"removed\":true}");
+        BridgeResult<Boolean> removed = client(untrustTransport).untrust(alice,
+                new PlayerRef("22222222-2222-4222-8222-222222222222", "Bob"));
+        check("untrust succeeds", removed.ok() && removed.value());
+        check("untrust posts to /untrust", untrustTransport.lastUrl.endsWith("/bridge/untrust"));
+        check("untrust names the other account", untrustTransport.lastBody.contains("otherUuid"));
+
         BridgeResult<Receipts.KnownPlayer> ghost = client(new FakeTransport("404",
                 "{\"ok\":false,\"error\":\"not_found\",\"message\":\"unknown account\"}")).resolvePlayer("Ghost");
         check("unknown players report not_found", "not_found".equals(ghost.error()));

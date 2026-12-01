@@ -18,9 +18,9 @@ import java.util.Locale;
 public final class BridgeCommands implements CommandExecutor, TabCompleter {
 
     private static final List<String> PLAYER_SUBCOMMANDS =
-            List.of("send", "gift", "claim", "accept", "list", "cancel", "status", "help");
+            List.of("send", "gift", "claim", "accept", "list", "cancel", "untrust", "status", "help");
     private static final List<String> ADMIN_SUBCOMMANDS =
-            List.of("send", "gift", "claim", "accept", "list", "cancel", "approve", "reject", "status", "reload", "help");
+            List.of("send", "gift", "claim", "accept", "list", "cancel", "untrust", "approve", "reject", "status", "reload", "help");
 
     private final ItemBridgeFoliaPlugin plugin;
 
@@ -103,6 +103,13 @@ public final class BridgeCommands implements CommandExecutor, TabCompleter {
                     return true;
                 }
                 plugin.approveGift(player, args[1]);
+            }
+            case "untrust" -> {
+                if (args.length < 2) {
+                    player.sendMessage(Messages.error("Usage: <white>/bridge untrust <player></white>"));
+                    return true;
+                }
+                plugin.untrust(player, args[1]);
             }
             case "reject" -> {
                 if (args.length < 2) {
@@ -225,6 +232,7 @@ public final class BridgeCommands implements CommandExecutor, TabCompleter {
         sender.sendMessage(Messages.mm("<dark_gray> /bridge list <gray>- keys waiting for you"));
         sender.sendMessage(Messages.mm("<dark_gray> /bridge cancel <key> <gray>- throw a key away"));
         sender.sendMessage(Messages.mm("<dark_gray> /bridge reject <key> [reason] <gray>- refuse a gift"));
+        sender.sendMessage(Messages.mm("<dark_gray> /bridge untrust <player> <gray>- require approval again"));
         if (admin) {
             sender.sendMessage(Messages.mm("<dark_gray> /bridge approve <key> <gray>- staff approval for a gift"));
             sender.sendMessage(Messages.mm("<dark_gray> /bridge status <gray>- backend health"));

@@ -31,7 +31,7 @@ Move items between **two Minecraft servers on the same account** — one running
 
 | Path | What it is | Verified by |
 | --- | --- | --- |
-| `supabase/migrations/*.sql` | schema, atomic claim function, quotas, rate limits, RLS lockdown | 39 tests on real PostgreSQL (PGlite) |
+| `supabase/migrations/*.sql` | schema, atomic claim function, quotas, rate limits, RLS lockdown | 48 tests on real PostgreSQL (PGlite) |
 | `supabase/functions/bridge/` | Deno edge function: validation, auth, routing | 25 tests with an injected gateway |
 | `core/` | shared Java library (JSON, wire format, HTTP client) used by both front ends | 85 checks, plain `javac` |
 | `folia-plugin/` | Folia/Paper plugin (`/bridge`, locker GUI, Folia schedulers) | `./gradlew build` against paper-api 1.21.1 |
@@ -93,6 +93,7 @@ Full detail: [docs/SETUP.md](docs/SETUP.md).
 | `/bridge accept <key>` | both | accepts a gift addressed to you (what `require_recipient` waits for) |
 | `/bridge approve <key>` | staff | staff approval for a `require_staff` server |
 | `/bridge reject <key> [reason]` | both | refuses a gift; the items are destroyed |
+| `/bridge untrust <player>` | both | revoke mutual trust; the pair needs approval again |
 | `/bridge list` | both | pending keys, their state, who they are for and the countdown |
 | `/bridge cancel <key>` | both | discards a pending key |
 | `/bridge status` | Folia (`itembridge.admin`) / Forge (permission 2) | backend health and configured server id |
@@ -113,6 +114,15 @@ Sending servers can opt out entirely with `allow_gifts = false`
 (`--no-gifts-sent` when registering), and either side can `reject` a gift, which
 purges the payload. Gift targets resolve against accounts the bridge has already
 seen, so no Mojang API call is involved.
+
+### Mutual, not one-way
+
+Approval is about the **pair**, not the direction. The moment Bob accepts a gift
+from Alice they become mutually trusted for `trust_minutes` (default 7 days):
+transfers then flow **both ways** with no further approval, which is exactly what
+"mutually transferable between both" means. `/bridge untrust <player>` revokes
+it, and expiry puts the gate back automatically. A server can opt out of the
+mechanism entirely with `--trust-minutes 0`.
 
 Transfer rules, enforced by the database:
 

@@ -23,7 +23,7 @@ function fakeGateway(overrides = {}) {
     async createTransfer(args) {
       calls.push({ fn: 'createTransfer', args });
       return { outcome: 'created', claim_key: 'AB12-CD34', transfer_id: '11111111-2222-4333-8444-555555555555',
-               expires_at: '2030-01-01T00:00:00Z', pending: 1 };
+               expires_at: '2030-01-01T00:00:00Z', pending: 1, requires_approval: false };
     },
     async claimTransfer(args) {
       calls.push({ fn: 'claimTransfer', args });
@@ -43,6 +43,14 @@ function fakeGateway(overrides = {}) {
     async rejectTransfer(args) {
       calls.push({ fn: 'rejectTransfer', args });
       return { outcome: 'rejected', transfer_id: '11111111-2222-4333-8444-555555555555' };
+    },
+    async listTrust(args) {
+      calls.push({ fn: 'listTrust', args });
+      return [{ other_uuid: BOB.uuid, other_name: 'Bob', created_at: '2026-01-01T00:00:00Z', expires_at: '2026-01-08T00:00:00Z' }];
+    },
+    async untrust(args) {
+      calls.push({ fn: 'untrust', args });
+      return true;
     },
     async resolvePlayer(args) {
       calls.push({ fn: 'resolvePlayer', args });
@@ -227,6 +235,7 @@ test('CORS preflight is answered', async () => {
   const res = await handler()(new Request('https://proj.supabase.co/functions/v1/bridge/send', { method: 'OPTIONS' }));
   assert.equal(res.status, 204);
   assert.equal(res.headers.get('access-control-allow-origin'), '*');
+});
 
 test('approve forwards the staff flag and echo the resulting policy', async () => {
   const gateway = fakeGateway();
@@ -330,4 +339,36 @@ test('a gift from a server that forbids gifts is refused', async () => {
   assert.equal((await res.json()).error, 'gifts_disabled');
 });
 
+test('send reports whether the receiving side must approve', async () => {
+  const res = await handler()(request('send', { body: { player: ALICE, payload: PAYLOAD } }));
+  const body = await res.json();
+  assert.equal(body.requiresApproval, false, "the gateway's requires_approval is forwarded");
+});
+
+test('trust list surfaces mutual pairs', async () => {
+  const res = await handler()(request(`trust?uuid=${ALICE.uuid}`, { method: 'GET' }));
+  assert.equal(res.status, 200);
+  const body = await res.json();
+  assert.equal(body.trusted.length, 1);
+  assert.equal(body.trusted[0].name, 'Bob');
+  assert.equal(body.trusted[0].expiresAt, '2026-01-08T00:00:00Z');
+});
+
+test('untrust revokes a mutual pair', async () => {
+  const gateway = fakeGateway();
+  const res = await createBridgeHandler({ gateway })(request('untrust', {
+    body: { player: ALICE, otherUuid: BOB.uuid },
+  }));
+  assert.equal(res.status, 200);
+  const body = await res.json();
+  assert.equal(body.removed, true);
+
+  const call = gateway.calls.find((c) => c.fn === 'untrust');
+  assert.equal(call.args.player, ALICE.uuid);
+  assert.equal(call.args.other, BOB.uuid);
+});
+
+test('untrust refuses a malformed uuid', async () => {
+  const res = await handler()(request('untrust', { body: { player: ALICE, otherUuid: 'nope' } }));
+  assert.equal(res.status, 400);
 });

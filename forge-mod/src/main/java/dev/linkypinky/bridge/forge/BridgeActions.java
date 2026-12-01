@@ -85,10 +85,14 @@ public final class BridgeActions {
                         ? "Parked " + count + " stack(s) for " + recipient.name() + "."
                         : "Parked " + count + " stack(s) at the bridge."));
                 player.sendSystemMessage(Msg.key(receipt.key(), humanDuration(receipt.expiresAt())));
-                player.sendSystemMessage(Msg.info(gift
-                        ? recipient.name() + " must run /bridge accept " + receipt.key()
-                          + "; this server's gift policy may also need staff approval."
-                        : "Claim it on your other server with /bridge claim " + receipt.key()));
+                if (!gift) {
+                    player.sendSystemMessage(Msg.info("Claim it on your other server with /bridge claim " + receipt.key()));
+                } else if (receipt.requiresApproval()) {
+                    player.sendSystemMessage(Msg.info(recipient.name() + " has to run /bridge accept " + receipt.key()));
+                } else {
+                    player.sendSystemMessage(Msg.info(recipient.name() + " can claim it straight away with "
+                            + " /bridge claim " + receipt.key() + " - you two already trust each other."));
+                }
             });
         });
     }
@@ -211,6 +215,36 @@ public final class BridgeActions {
             player.server.execute(() -> player.sendSystemMessage(result.failed()
                     ? Msg.error(result.message())
                     : Msg.success("Rejected " + key + "; the items are gone.")));
+        });
+    }
+
+    /** Revokes the mutual trust this player has with another account. */
+    public static void untrust(ServerPlayer player, String targetName) {
+        BridgeResult<BridgeSettings> settings = ForgeBridgeConfig.settings();
+        if (settings.failed()) {
+            player.sendSystemMessage(Msg.error(settings.message()));
+            return;
+        }
+        ItemBridgeForge.service().submit(() -> {
+            BridgeResult<Receipts.KnownPlayer> resolved = ItemBridgeForge.service()
+                    .client(settings.value()).resolvePlayer(targetName);
+            player.server.execute(() -> {
+                if (resolved.failed()) {
+                    player.sendSystemMessage(Msg.error(resolved.message()));
+                    return;
+                }
+                Receipts.KnownPlayer other = resolved.value();
+                ItemBridgeForge.service().submit(() -> {
+                    BridgeResult<Boolean> result = ItemBridgeForge.service()
+                            .client(settings.value())
+                            .untrust(ref(player), new PlayerRef(other.uuid(), other.name()));
+                    player.server.execute(() -> player.sendSystemMessage(result.failed()
+                            ? Msg.error(result.message())
+                            : result.value()
+                                ? Msg.success("You and " + other.name() + " need approval again.")
+                                : Msg.info("You were not trusting " + other.name() + " anyway.")));
+                });
+            });
         });
     }
 

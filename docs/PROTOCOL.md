@@ -37,8 +37,11 @@ a disabled server → `403 server_disabled`. Both are written to `bridge.events`
 
 ```json
 { "ok": true, "key": "AB12-CD34", "transferId": "…", "expiresAt": "2026-12-08T19:00:00Z",
-  "itemCount": 1, "pending": 1 }
+  "itemCount": 1, "pending": 1, "requiresApproval": true }
 ```
+
+`requiresApproval` is `false` when the two accounts already trust each other, so
+the recipient can claim the key directly. Non-gifts are always `false`.
 
 ## `POST /claim`
 
@@ -103,6 +106,12 @@ Approves a gift on the calling server, using **that server's** `gift_policy`:
 Allowed for staff, the recipient and the owner. The payload is purged; a
 rejected key can never be claimed afterwards.
 
+## `GET /trust?uuid=…` / `POST /untrust`
+
+Mutual trust recorded after an approval. `trust` lists the caller's trusted
+peers; `untrust` (body `{ player, otherUuid }`) revokes a pair, symmetrical in
+both directions. Trust expires after the approving server's `trust_minutes`.
+
 ## `GET /players?name=Bob`
 
 Resolves a Minecraft name to a UUID using accounts the bridge has already seen
@@ -166,5 +175,6 @@ positions); the destination server decides where items land.
 | payload size | 256 KiB | `server.max_payload_bytes` (hard cap 4 MiB) |
 | pending keys per account | 10 | `server.max_pending` |
 | key lifetime | 7 days | `server.transfer_ttl_minutes` (5 min – 1 year) |
+| mutual trust window | 7 days | `server.trust_minutes` (0 disables) |
 | send rate | 30 / 5 min | `create_transfer` |
 | claim rate | 20 / 5 min | `claim_transfer` |

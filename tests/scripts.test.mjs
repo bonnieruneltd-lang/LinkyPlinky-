@@ -108,6 +108,7 @@ test('register-server mints a token and prints both config snippets', async () =
   assert.ok(call.body.p_token.length >= 24, 'token must be long enough for the DB check');
   assert.equal(call.body.p_gift_policy, 'require_recipient', 'the safe default is used when not specified');
   assert.equal(call.body.p_allow_gifts, true);
+  assert.equal(call.body.p_trust_minutes, 10080, 'mutual trust defaults to the 7 day window');
 
   assert.match(result.stdout, /brg_foliamain_[0-9a-f]{48}/, 'token is printed once');
   assert.match(result.stdout, /plugins\/ItemBridge\/config\.yml/);
@@ -128,14 +129,16 @@ test('register-server emits json when asked', async () => {
 test('register-server accepts a gift policy and can forbid sending gifts', async () => {
   fake.calls.length = 0;
   const result = await runScript('register-server.mjs',
-    ['--id', 'forge-main', '--loader', 'forge', '--gift-policy', 'require_staff', '--no-gifts-sent'],
+    ['--id', 'forge-main', '--loader', 'forge', '--gift-policy', 'require_staff', '--no-gifts-sent', '--trust-minutes', '60'],
     { SUPABASE_URL: fake.url, SUPABASE_SECRET_KEY: 'sb_secret_test_key_for_unit_tests' });
 
   assert.equal(result.code, 0, result.stderr);
   const call = fake.calls.find((c) => c.url === '/rest/v1/rpc/register_server');
   assert.equal(call.body.p_gift_policy, 'require_staff');
   assert.equal(call.body.p_allow_gifts, false);
+  assert.equal(call.body.p_trust_minutes, 60);
   assert.match(result.stdout, /gift policy : require_staff \(this server may not send gifts\)/);
+  assert.match(result.stdout, /trust window: 60 minutes/);
 });
 
 test('register-server rejects an unknown gift policy', async () => {

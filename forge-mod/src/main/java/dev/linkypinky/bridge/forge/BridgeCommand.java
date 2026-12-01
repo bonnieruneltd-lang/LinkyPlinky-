@@ -50,6 +50,12 @@ public final class BridgeCommand {
                                     BridgeActions.approveGift(player, StringArgumentType.getString(context, "key"));
                                     return 1;
                                 }))))
+                .then(Commands.literal("untrust")
+                        .then(Commands.argument("target", StringArgumentType.word())
+                                .executes(context -> asPlayer(context, player -> {
+                                    BridgeActions.untrust(player, StringArgumentType.getString(context, "target"));
+                                    return 1;
+                                }))))
                 .then(Commands.literal("reject")
                         .then(Commands.argument("key", StringArgumentType.word())
                                 .executes(context -> asPlayer(context, player -> {

@@ -37,7 +37,11 @@ export type CreateResult = {
   transfer_id: string | null;
   expires_at: string | null;
   pending: number;
+  /** false when the two accounts already trust each other */
+  requires_approval: boolean;
 };
+
+export type TrustRow = { other_uuid: string; other_name: string; created_at: string; expires_at: string };
 
 export type ClaimResult = {
   outcome: string;
@@ -91,6 +95,8 @@ export type Gateway = {
     server: string; actor: string; actorName: string; key: string; staff: boolean; reason: string | null;
   }): Promise<{ outcome: string; transfer_id: string | null }>;
   resolvePlayer(args: { name: string }): Promise<PlayerLookup[]>;
+  untrust(args: { player: string; other: string }): Promise<boolean>;
+  listTrust(args: { uuid: string }): Promise<TrustRow[]>;
   listTransfers(args: { server: string; uuid: string; limit: number }): Promise<InboxRow[]>;
   logEvent(args: {
     actor: string | null; server: string; action: string; outcome: string;
@@ -240,6 +246,14 @@ export function createPostgrestGateway(config = resolveConfig()): Gateway {
 
     async resolvePlayer(args) {
       return rpc<PlayerLookup[]>('resolve_player', { p_name: args.name });
+    },
+
+    async untrust(args) {
+      return rpc<boolean>('revoke_trust', { p_actor: args.player, p_other: args.other });
+    },
+
+    async listTrust(args) {
+      return rpc<TrustRow[]>('list_trust', { p_uuid: args.uuid });
     },
 
     async listTransfers(args) {

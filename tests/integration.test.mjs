@@ -1,4 +1,4 @@
-import test, { after, before } from 'node:test';
+import test, { after, before, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { createBridge } from './lib/bridge.mjs';
 import { startPostgrestEmulator, SERVICE_KEY } from './lib/postgrest-emulator.mjs';
@@ -55,6 +55,16 @@ before(async () => {
     gateway: createPostgrestGateway({ url: emulator.url, key: SERVICE_KEY }),
     log: () => {},
   });
+});
+
+beforeEach(async () => {
+  await db.exec(`truncate bridge.transfers, bridge.events, bridge.players, bridge.trust restart identity cascade;`);
+  await db.exec(`update bridge.servers set enabled = true, allow_gifts = true;`);
+  await db.exec(`insert into bridge.players (uuid, name) values
+      ('11111111-1111-4111-8111-111111111111', 'Alice'),
+      ('22222222-2222-4222-8222-222222222222', 'Bob'),
+      ('44444444-4444-4444-8444-444444444444', 'Steward')
+      on conflict (uuid) do nothing;`);
 });
 
 after(async () => {
@@ -189,6 +199,33 @@ test('gifts from a server that forbids them are refused end to end', async () =>
   } finally {
     await db.query(`update bridge.servers set allow_gifts = true where id = 'folia-main'`);
   }
+});
+
+test('one acceptance makes the pair mutually transferable in both directions', async () => {
+  // Alice gifts Bob; Bob accepts on the forge server.
+  const sent = await call('send', { body: { player: ALICE, recipient: BOB, payload: PAYLOAD } });
+  const { key, requiresApproval } = await sent.json();
+  assert.equal(requiresApproval, true, 'the first gift needs acceptance');
+
+  const accepted = await call('approve', { server: 'forge-main', token: FORGE_TOKEN, body: { player: BOB, key } });
+  assert.equal(accepted.status, 200);
+
+  // Reverse direction: Bob gifts Alice and Alice claims with NO accept step.
+  const back = await call('send', { server: 'forge-main', token: FORGE_TOKEN, body: { player: BOB, recipient: ALICE, payload: PAYLOAD } });
+  assert.equal(back.status, 200);
+  const { key: backKey, requiresApproval: backNeeds } = await back.json();
+  assert.equal(backNeeds, false, 'mutual trust skips the reverse approval');
+
+  const claimed = await call('claim', { server: 'folia-main', token: FOLIA_TOKEN, body: { player: ALICE, key: backKey, dataVersion: 3955 } });
+  assert.equal(claimed.status, 200, 'the reverse claim succeeds with no approval in between');
+  assert.equal((await claimed.json()).itemCount, 2);
+
+  // Revoking returns the pair to the approval gate.
+  const untrust = await call('untrust', { server: 'folia-main', token: FOLIA_TOKEN, body: { player: ALICE, otherUuid: BOB.uuid } });
+  assert.equal(untrust.status, 200);
+
+  const gated = await call('send', { body: { player: ALICE, recipient: BOB, payload: PAYLOAD } });
+  assert.equal((await gated.json()).requiresApproval, true, 'after untrust, approval is required again');
 });
 
 });

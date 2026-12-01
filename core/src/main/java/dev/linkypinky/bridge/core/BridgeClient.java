@@ -159,6 +159,26 @@ public final class BridgeClient {
                 "The bridge sent an unreadable player.");
     }
 
+    // ------------------------------------------------------------ mutual trust
+
+    /** Lists the accounts this player can exchange items with without approval. */
+    public BridgeResult<List<Receipts.TrustedPeer>> trustedPeers(PlayerRef player) {
+        return unwrap(call("GET", "trust?uuid=" + player.uuid(), null), Receipts.TrustedPeer::listFromJson,
+                "The bridge sent an unreadable trust list.");
+    }
+
+    /** Revokes mutual trust in both directions. */
+    public BridgeResult<Boolean> untrust(PlayerRef player, PlayerRef other) {
+        Map<String, Object> body = Json.object();
+        body.put("player", player.toJson());
+        body.put("otherUuid", other.uuid());
+        BridgeResult<Map<String, Object>> result = call("POST", "untrust", body);
+        if (result.failed()) {
+            return BridgeResult.failure(result.error(), result.message());
+        }
+        return BridgeResult.success(Json.asBoolean(result.value().get("removed"), false));
+    }
+
     // ------------------------------------------------------------------ http
 
     private Map<String, String> headers() {

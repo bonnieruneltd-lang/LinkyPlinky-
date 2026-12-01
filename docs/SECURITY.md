@@ -87,6 +87,10 @@ Fine print worth knowing:
   optional reason.
 * Gifts count against the same per-account quota and rate limits as normal
   transfers, so a griefer cannot flood an inbox.
+* Approval is symmetric: it establishes **mutual trust** for `trust_minutes`
+  (7 days by default), so the pair can exchange items both ways afterwards.
+  `/bridge untrust` and expiry both re-impose the gate, and a server can set
+  `trust_minutes = 0` to keep every gift one-time.
 
 ## Duplication and loss
 

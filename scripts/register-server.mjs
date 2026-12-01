@@ -14,7 +14,7 @@ import { resolveBackend, rpc, mask } from './lib/supabase.mjs';
 function parseArgs(argv) {
   const args = {
     loader: 'other', name: null, id: null, maxPending: 10, maxItems: 36, ttlMinutes: 10080,
-    giftPolicy: 'require_recipient', allowGifts: true, json: false,
+    giftPolicy: 'require_recipient', allowGifts: true, trustMinutes: 10080, json: false,
   };
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
@@ -25,6 +25,7 @@ function parseArgs(argv) {
     else if (arg === '--max-items') args.maxItems = Number(argv[++i]);
     else if (arg === '--ttl-minutes') args.ttlMinutes = Number(argv[++i]);
     else if (arg === '--gift-policy') args.giftPolicy = argv[++i];
+    else if (arg === '--trust-minutes') args.trustMinutes = Number(argv[++i]);
     else if (arg === '--no-gifts-sent') args.allowGifts = false;
     else if (arg === '--json') args.json = true;
     else if (arg === '--help' || arg === '-h') args.help = true;
@@ -52,6 +53,7 @@ its players):
   --gift-policy require_staff     staff must run /bridge approve
   --gift-policy deny              refuse gifts entirely
   --no-gifts-sent                 players here may not gift to other accounts
+  --trust-minutes <n>             how long an accepted pair stays trusted (0 disables, default 10080 = 7 days)
 
 Environment (or secrets/bridge.env):
   SUPABASE_URL          https://<project>.supabase.co
@@ -92,6 +94,7 @@ try {
     p_ttl_minutes: args.ttlMinutes,
     p_gift_policy: args.giftPolicy,
     p_allow_gifts: args.allowGifts,
+    p_trust_minutes: args.trustMinutes,
   });
 } catch (error) {
   console.error(`error: could not register "${args.id}": ${error.message}`);
@@ -113,6 +116,7 @@ if (args.json) {
     endpoint,
     giftPolicy: args.giftPolicy,
     allowGifts: args.allowGifts,
+    trustMinutes: args.trustMinutes,
   }, null, 2));
   process.exit(0);
 }
@@ -120,6 +124,7 @@ if (args.json) {
 console.log(`
 Registered "${args.id}" (${args.loader}) against ${config.url}
   gift policy : ${args.giftPolicy}${args.allowGifts ? '' : ' (this server may not send gifts)'}
+  trust window: ${args.trustMinutes} minutes (0 = never trust)
   secret key  : ${mask(config.key)}
 
   TOKEN (copy it now, it is not recoverable): ${token}

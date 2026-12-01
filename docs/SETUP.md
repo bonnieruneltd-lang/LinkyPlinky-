@@ -33,6 +33,11 @@ supabase db push
 | `0011_bridge_reject.sql` | `reject_transfer`, `resolve_player` |
 | `0012_bridge_inbox_and_grants.sql` | inbox state/counterparty, maintenance for gifts, grants |
 | `0013_bridge_register_policy.sql` | `register_server` takes the gift policy |
+| `0014_bridge_trust.sql` | mutual-trust table + helpers (`trust_pair`, `is_trusted`, `revoke_trust`, `list_trust`) |
+| `0015_bridge_trusted_create.sql` | `create_transfer` skips approval for a trusted pair |
+| `0016_bridge_trusted_claim.sql` | approval (including `open` auto-approve) records a trusted pair |
+| `0017_bridge_trust_admin.sql` | trust expiry sweep, health, grants |
+| `0018_bridge_register_trust.sql` | `register_server` takes `--trust-minutes` |
 
 <details>
 <summary>Without the Supabase CLI</summary>
@@ -105,6 +110,7 @@ this server's players. The default is the careful one:
 | `--gift-policy open` | accepted automatically on first claim |
 | `--gift-policy deny` | gifts refused outright |
 | `--no-gifts-sent` | players on this server may not gift to other accounts |
+| `--trust-minutes <n>` (default 10080) | how long an accepted pair stays mutually trusted; `0` disables |
 
 Turn gifts off on both sides to be maximally strict:
 

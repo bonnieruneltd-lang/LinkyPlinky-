@@ -12,6 +12,7 @@ import {
   messageFor,
   validateClaimRequest,
   validateApprovalRequest,
+  validatePlayer,
   validateSendRequest,
   isUuid,
   type ErrorCode,
@@ -125,6 +126,10 @@ export function createBridgeHandler(deps: HandlerDeps) {
           return await handleReject(gateway, serverId, request);
         case 'players':
           return await handlePlayerLookup(gateway, url);
+        case 'trust':
+          return await handleTrustList(gateway, url);
+        case 'untrust':
+          return await handleUntrust(gateway, serverId, request);
         case 'inbox':
           return await handleInbox(gateway, serverId, url);
         default:
@@ -178,6 +183,7 @@ async function handleSend(gateway: Gateway, serverId: string, request: Request):
     expiresAt: result.expires_at,
     itemCount: send.itemCount,
     pending: result.pending,
+    requiresApproval: result.requires_approval !== false,
   });
 }
 
@@ -320,4 +326,52 @@ async function handlePlayerLookup(gateway: Gateway, url: URL): Promise<Response>
     name: rows[0].player_name,
     lastSeenAt: rows[0].seen_at,
   });
+}
+
+/**
+ * Mutual trust: a pair that has approved each other moves items both ways.
+ * `GET /trust?uuid=` lists them, `POST /untrust` revokes one.
+ */
+async function handleTrustList(gateway: Gateway, url: URL): Promise<Response> {
+  const uuid = url.searchParams.get('uuid') ?? '';
+  if (!isUuid(uuid)) {
+    return errorResponse('invalid_request', 'Query parameter "uuid" must be a Minecraft UUID.');
+  }
+  const rows = await gateway.listTrust({ uuid: uuid.toLowerCase() });
+  return json(200, {
+    ok: true,
+    trusted: (rows ?? []).map((row) => ({
+      uuid: row.other_uuid,
+      name: row.other_name,
+      since: row.created_at,
+      expiresAt: row.expires_at,
+    })),
+  });
+}
+
+async function handleUntrust(gateway: Gateway, serverId: string, request: Request): Promise<Response> {
+  const raw = await readJson(request);
+  if (raw === null || typeof raw !== 'object') {
+    return errorResponse('invalid_request', 'Body must be a JSON object.');
+  }
+  const body = raw as Record<string, unknown>;
+  const player = validatePlayer(body.player, 'player');
+  if (!player.ok) return errorResponse(player.error, player.message);
+
+  const other = body.other as Record<string, unknown> | undefined;
+  const otherUuid = typeof other?.uuid === 'string' ? other.uuid : body.otherUuid;
+  if (!isUuid(otherUuid)) {
+    return errorResponse('invalid_request', '"other.uuid" must be a Minecraft UUID.');
+  }
+
+  const removed = await gateway.untrust({ player: player.value.uuid, other: otherUuid.toLowerCase() });
+  await gateway.logEvent({
+    actor: player.value.uuid,
+    server: serverId,
+    action: 'untrust',
+    outcome: removed ? 'allowed' : 'noop',
+    detail: { other: otherUuid.toLowerCase() },
+  });
+
+  return json(200, { ok: true, removed });
 }
