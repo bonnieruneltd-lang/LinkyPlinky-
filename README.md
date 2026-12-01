@@ -37,6 +37,7 @@ Move items between **two Minecraft servers on the same account** — one running
 | `folia-plugin/` | Folia/Paper plugin (`/bridge`, locker GUI, Folia schedulers) | `./gradlew build` against paper-api 1.21.1 |
 | `forge-mod/` | Forge 1.21.1 mod (server side, `/bridge`, locker menu) | `./gradlew build` against Forge 52.1.21 |
 | `scripts/` | `register-server.mjs` (mint server tokens), `doctor.mjs` (backend health) | 9 tests against a fake PostgREST |
+| `tests/integration.test.mjs` | HTTP -> edge handler -> PostgREST client -> PostgreSQL functions | 9 end-to-end tests on a PostgREST emulator |
 | `docs/` | setup, protocol and security notes | — |
 
 ## Quick start
@@ -144,7 +145,8 @@ Details and rotation steps: [docs/SECURITY.md](docs/SECURITY.md).
 
 ```bash
 cd tests && npm install       # one dependency: PGlite (real Postgres in WASM)
-npm test                      # SQL, gifts, edge function and operator scripts
+npm test                      # SQL, gifts, edge function, end-to-end and scripts
+npm run typecheck             # type-checks the edge function with tsc --noEmit
 
 cd ../core && ./gradlew selfTest           # core checks, no network
 cd ../folia-plugin && ./gradlew build      # compiles against paper-api 1.21.1

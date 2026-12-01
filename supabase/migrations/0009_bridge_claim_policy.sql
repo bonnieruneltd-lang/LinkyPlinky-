@@ -116,6 +116,18 @@ begin
   end if;
 
 
+  -- Only the owner, or an explicitly designated recipient, may redeem the key.
+  if v_row.owner_uuid <> p_claimer
+     and coalesce(v_row.recipient_uuid, v_row.owner_uuid) <> p_claimer then
+    update bridge.transfers t
+       set failed_attempts = t.failed_attempts + 1
+     where t.id = v_row.id;
+    perform bridge.log_event(p_claimer, p_server, 'claim', 'not_yours', v_key, v_row.id, null);
+    return query select 'not_yours'::text, v_row.id, null::text, null::jsonb,
+                        null::integer, null::text, null::integer, v_row.expires_at;
+    return;
+  end if;
+
   -- A gift only becomes claimable once the receiving server is happy with it.
   if v_row.status = 'awaiting_approval' then
     if v_server.gift_policy = 'deny' then
@@ -154,18 +166,6 @@ begin
                           null::integer, v_row.minecraft_version, v_row.data_version, v_row.expires_at;
       return;
     end if;
-  end if;
-
-  -- Only the owner, or an explicitly designated recipient, may redeem the key.
-  if v_row.owner_uuid <> p_claimer
-     and coalesce(v_row.recipient_uuid, v_row.owner_uuid) <> p_claimer then
-    update bridge.transfers t
-       set failed_attempts = t.failed_attempts + 1
-     where t.id = v_row.id;
-    perform bridge.log_event(p_claimer, p_server, 'claim', 'not_yours', v_key, v_row.id, null);
-    return query select 'not_yours'::text, v_row.id, null::text, null::jsonb,
-                        null::integer, null::text, null::integer, v_row.expires_at;
-    return;
   end if;
 
   -- Item data is only interpretable between servers that speak the same

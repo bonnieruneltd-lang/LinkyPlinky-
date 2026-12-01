@@ -4,7 +4,8 @@
   "description": "Verification suite for ItemBridge: SQL, edge function and operator scripts",
   "main": "index.js",
   "scripts": {
-    "test": "node --test transfer.test.mjs gifts.test.mjs security.test.mjs handler.test.mjs scripts.test.mjs"
+    "test": "node --test transfer.test.mjs gifts.test.mjs security.test.mjs handler.test.mjs integration.test.mjs scripts.test.mjs",
+    "typecheck": "tsc -p tsconfig.edge.json"
   },
   "keywords": [],
   "author": "",
@@ -13,5 +14,8 @@
   "dependencies": {
     "@electric-sql/pglite": "^0.2.17"
   },
-  "private": true
+  "private": true,
+  "devDependencies": {
+    "typescript": "^5.6.3"
+  }
 }

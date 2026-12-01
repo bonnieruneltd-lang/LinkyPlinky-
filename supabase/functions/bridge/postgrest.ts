@@ -4,7 +4,21 @@
  * Every call goes through the `bridge` schema with the service credential,
  * which lives only inside the edge function environment. Game servers never
  * see this key: they authenticate with their own per-server token.
+ *
+ * Note: the error class is declared before the type aliases on purpose. Files
+ * that begin with `export type ...` are ambiguous to syntax-detection based
+ * runtimes (strip-only TypeScript in Node), which would otherwise treat this as
+ * CommonJS.
  */
+
+export class GatewayError extends Error {
+  readonly code: string;
+
+  constructor(code: string, message: string) {
+    super(message);
+    this.code = code;
+  }
+}
 
 export type ServerRow = {
   id: string;
@@ -53,11 +67,6 @@ export type InboxRow = {
 
 export type PlayerLookup = { player_uuid: string; player_name: string; seen_at: string };
 
-export class GatewayError extends Error {
-  constructor(readonly code: string, message: string) {
-    super(message);
-  }
-}
 
 export type Gateway = {
   authenticateServer(serverId: string, token: string): Promise<ServerRow>;
@@ -72,7 +81,9 @@ export type Gateway = {
     server: string; claimer: string; claimerName: string; key: string;
     dataVersion: number | null; allowVersionMismatch: boolean;
   }): Promise<ClaimResult>;
-  cancelTransfer(args: { server: string; actor: string; key: string }): Promise<{ outcome: string; transfer_id: string | null }>;
+  cancelTransfer(args: {
+    server: string; actor: string; key: string;
+  }): Promise<{ outcome: string; transfer_id: string | null }>;
   approveTransfer(args: {
     server: string; actor: string; actorName: string; key: string; staff: boolean;
   }): Promise<{ outcome: string; transfer_id: string | null; claim_key: string | null; policy: string | null }>;
@@ -89,10 +100,24 @@ export type Gateway = {
 };
 
 function readEnv(name: string): string | undefined {
-  const deno = (globalThis as { Deno?: { env: { get(k: string): string | undefined } } }).Deno;
+  const deno = (globalThis as { Deno?: { env: { get(key: string): string | undefined } } }).Deno;
   if (deno?.env) return deno.env.get(name);
   const proc = (globalThis as { process?: { env: Record<string, string | undefined> } }).process;
   return proc?.env?.[name];
+}
+
+export function resolveConfig(overrides?: { url?: string; key?: string }): { url: string; key: string } {
+  const url = overrides?.url ?? readEnv('SUPABASE_URL') ?? readEnv('BRIDGE_SUPABASE_URL');
+  const key = overrides?.key
+    ?? readEnv('SUPABASE_SERVICE_ROLE_KEY')
+    ?? readEnv('SUPABASE_SECRET_KEY')
+    ?? readEnv('BRIDGE_SUPABASE_SECRET_KEY');
+
+  if (!url) throw new Error('SUPABASE_URL is not configured for the bridge function.');
+  if (!key) throw new Error('SUPABASE_SERVICE_ROLE_KEY is not configured for the bridge function.');
+  return { url: url.replace(/\/+$/, ''), key };
+}
+
 
 export function createPostgrestGateway(config = resolveConfig()): Gateway {
   async function rpc<T>(fn: string, params: Record<string, unknown>): Promise<T> {
@@ -110,7 +135,11 @@ export function createPostgrestGateway(config = resolveConfig()): Gateway {
 
     const text = await response.text();
     let body: unknown = null;
-    try { body = text ? JSON.parse(text) : null; } catch { body = text; }
+    try {
+      body = text ? JSON.parse(text) : null;
+    } catch {
+      body = text;
+    }
 
     if (!response.ok) {
       const err = body as { code?: string; message?: string } | null;
@@ -183,14 +212,6 @@ export function createPostgrestGateway(config = resolveConfig()): Gateway {
       return rows[0];
     },
 
-    async listTransfers(args) {
-      return rpc<InboxRow[]>('list_transfers', {
-        p_server: args.server,
-        p_uuid: args.uuid,
-        p_limit: args.limit,
-      });
-    },
-
     async approveTransfer(args) {
       const rows = await rpc<{ outcome: string; transfer_id: string | null; claim_key: string | null; policy: string | null }[]>(
         'approve_transfer',
@@ -221,6 +242,14 @@ export function createPostgrestGateway(config = resolveConfig()): Gateway {
       return rpc<PlayerLookup[]>('resolve_player', { p_name: args.name });
     },
 
+    async listTransfers(args) {
+      return rpc<InboxRow[]>('list_transfers', {
+        p_server: args.server,
+        p_uuid: args.uuid,
+        p_limit: args.limit,
+      });
+    },
+
     async logEvent(args) {
       try {
         await rpc<null>('log_event', {
@@ -233,7 +262,7 @@ export function createPostgrestGateway(config = resolveConfig()): Gateway {
           p_detail: args.detail ?? null,
         });
       } catch {
-        // never let auditing break the request
+        // auditing must never break a transfer
       }
     },
 
@@ -241,18 +270,4 @@ export function createPostgrestGateway(config = resolveConfig()): Gateway {
       return rpc<unknown>('health', {});
     },
   };
-}
-
-}
-
-export function resolveConfig(overrides?: { url?: string; key?: string }) {
-  const url = overrides?.url ?? readEnv('SUPABASE_URL') ?? readEnv('BRIDGE_SUPABASE_URL');
-  const key = overrides?.key
-    ?? readEnv('SUPABASE_SERVICE_ROLE_KEY')
-    ?? readEnv('SUPABASE_SECRET_KEY')
-    ?? readEnv('BRIDGE_SUPABASE_SECRET_KEY');
-
-  if (!url) throw new Error('SUPABASE_URL is not configured for the bridge function.');
-  if (!key) throw new Error('SUPABASE_SERVICE_ROLE_KEY is not configured for the bridge function.');
-  return { url: url.replace(/\/+$/, ''), key };
 }
